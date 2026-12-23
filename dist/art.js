@@ -104,16 +104,18 @@ const artwork = (() => {
   }
 
   function putBox(ctx, second, top) {
-    const words = second ? quip : love;
     const paper = second ? silver : merlot;
     const trim = second ? mint : golden;
-    const stamp = (path, bounds, colors, settings) => stencil(ctx, path, bounds, colors, words, settings);
+    const stamp = (path, bounds, colors, settings) => stencil(ctx, path, bounds, colors, love, settings);
     if (second) {
       if (!top) {
         stamp("M108 280 159 248 324 239 374 274 361 365 320 389 151 386 112 360Z", [108, 239, 270, 151], paper, { light: true });
         stamp("M108 280 153 310 151 386 112 360Z", [107, 280, 50, 108], mint, { size: 4.8, rotate: .5 });
         stamp("M153 310 322 310 320 389 151 386Z", [150, 310, 173, 80], paper, { light: true, size: 5.4 });
         stamp("M322 310 374 274 361 365 320 389Z", [321, 274, 54, 115], silver, { light: true, rotate: -.54 });
+        const inscription = ["", "#a5b5a2", "", "#334945d8"];
+        textGrid(ctx, love.slice(0, 75), 157, 313, 60, 59, 5, inscription, 3.6);
+        textGrid(ctx, love.slice(75), 265, 313, 53, 62, 5, inscription, 3.6);
         stamp("M220 310 260 310 258 388 219 387Z", [218, 310, 44, 80], trim, { size: 5, rotate: -.15 });
         shape(ctx, "M116 348 151 373 320 376 362 351", null, "#d8dfc2", 1.2);
         shape(ctx, "M116 354 151 380 320 383 361 358", null, "#435e53", .8);
