@@ -61,8 +61,21 @@ const artwork = (() => {
     };
   }
 
-  function mark(surface, rows, shade, texts = words(), columns = 1, spacing = 1.22) {
-    const footprint = new Path2D();
+  function tubeSide(center, radius, direction) {
+    return (u, v) => {
+      const mid = center(u);
+      const before = center(clamp(u - .003));
+      const after = center(clamp(u + .003));
+      const angle = Math.atan2(after.y - before.y, after.x - before.x);
+      const section = (v - .5) * Math.PI + direction * .24 * Math.sin(Math.PI * u);
+      const across = radius(u) * Math.sin(section);
+      const depth = direction * radius(u) * Math.cos(section);
+      return point(mid.x - across * Math.sin(angle) + depth * .19 * Math.cos(angle),
+        mid.y + across * Math.cos(angle) + depth * .19 * Math.sin(angle), mid.z + depth);
+    };
+  }
+
+  function traceFootprint(footprint, surface) {
     for (let edge = 0; edge < 2; edge++) {
       for (let i = 0; i <= 32; i++) {
         const { x, y } = surface(edge ? 1 - i / 32 : i / 32, edge);
@@ -71,7 +84,14 @@ const artwork = (() => {
       }
     }
     footprint.closePath();
-    return { surface, rows, shade, texts, columns, spacing, footprint };
+  }
+
+  function mark(surface, rows, shade, texts = words(), columns = 1, spacing = 1.22) {
+    return { surface, rows, shade, texts, columns, spacing };
+  }
+
+  function plantInk(surface, rows, shade, texts, columns, spacing, opacity, edge = null) {
+    return { surface, rows, shade, texts, columns, spacing, opacity, edge, weight: 500 };
   }
 
   function bounds(patches) {
@@ -92,10 +112,16 @@ const artwork = (() => {
     return { x, y, w: Math.ceil(right) - x + 4, h: Math.ceil(bottom) - y + 4 };
   }
 
-  function piece(patches, start = 0, span = .35, pivot = null) {
+  function piece(patches, start = 0, span = .35, pivot = null, { occludes = true } = {}) {
     const box = bounds(patches);
-    const footprint = new Path2D();
-    for (const patch of patches) footprint.addPath(patch.footprint);
+    const footprint = occludes ? new Path2D() : null;
+    if (footprint) {
+      for (const patch of patches) {
+        patch.footprint = new Path2D();
+        traceFootprint(patch.footprint, patch.surface);
+        footprint.addPath(patch.footprint);
+      }
+    }
     return {
       patches, start, span, box, footprint,
       pivot: pivot ?? point(box.x + box.w / 2, box.y + box.h / 2),
@@ -104,8 +130,9 @@ const artwork = (() => {
   }
 
   function hideRearInk(ctx, footprint) {
-    // Erase only ink that would be behind this part. Spaces between its
-    // letterforms still have zero alpha and show the actual page background.
+    if (!footprint) return;
+    // Opaque objects knock out hidden ink. Botanical parts only contribute
+    // their own lettering, including wherever the contours overlap.
     ctx.save();
     ctx.globalCompositeOperation = "destination-out";
     ctx.fill(footprint);
@@ -299,14 +326,15 @@ const artwork = (() => {
     const pieces = [];
     const landmarks = [];
     const tie = point(237, 329);
+    function add(patches, start, span, pivot = tie) {
+      pieces.push(piece(patches, start, span, pivot, { occludes: false }));
+    }
+
     const paper = ["#153528", "#296048", "#448362", "#64a878", "#90c88c", "#b7d5a7"];
     function fold(a, b, crease, light, offset) {
-      return {
-        ...mark(between(curve(...a), curve(...b), crease), 18,
-          (u, v) => tone(paper, light + .32 * Math.sin(Math.PI * v) - .18 * u + .29 * (1 - smooth(v * 6))),
-          words(offset), 3, 1.5),
-        edge: tone(paper, light + .26)
-      };
+      return plantInk(between(curve(...a), curve(...b), crease), 21,
+        (u, v) => tone(paper, light + .32 * Math.sin(Math.PI * v) - .18 * u + .29 * (1 - smooth(v * 6))),
+        words(offset), 3, 1.18, .45, tone(paper, light + .26));
     }
     const pinch = [237, 327];
     const back = [
@@ -321,7 +349,7 @@ const artwork = (() => {
       fold([[394, 130], [392, 211], [284, 291], [246, 332]],
         [[441, 174], [412, 243], [307, 302], [245, 334]], 13, .46, 96)
     ];
-    pieces.push(piece(back, .17, .36, tie));
+    add(back, .17, .36);
 
     const lilyHeads = [
       { x: 218, y: 171, radius: 92, bearing: -.14, tilt: .28, roll: .10, turn: -.50, delay: .48 },
@@ -338,12 +366,25 @@ const artwork = (() => {
       { x: 110, y: 105, radius: 37, bearing: -.31, tilt: .78, roll: .22, turn: .33, delay: .42 },
       { x: 129, y: 200, radius: 39, bearing: .24, tilt: .49, roll: -.14, turn: -.26, delay: .52 }
     ];
-    const stemPatches = [...spiders, ...lilyHeads].map(({ x, y }, i) => {
-      const stem = strap(curve([236 + (i % 6 - 2) * 2, 341], [236 + (x - 237) * .31, 258],
-        [x - (i % 3) * 9, y + 43], [x, y + 2]), (u) => 2.4 - u * .75);
-      return mark(stem, 3, (u, v) => tone(sepals, mix(.44, .8, v) - .25 * u), words(i * 7), 5);
+    const leadingStem = curve([237, 352], [227, 300], [231, 232], [218, 173]);
+    const stemColors = ["#295d49", "#44806a", "#5a9f80", "#82c2a1", "#b2d2a0"];
+    const stemPatches = [...spiders, ...lilyHeads].flatMap(({ x, y }, i) => {
+      const leading = i === spiders.length;
+      const center = leading ? leadingStem : curve([236 + (i % 6 - 2) * 2, 341],
+        [236 + (x - 237) * .31, 258], [x - (i % 3) * 9, y + 43], [x, y + 2]);
+      const radius = (u) => leading ? mix(5.7, 3.55, u) : mix(2.8, 1.55, u);
+      const columns = leading ? 10 : 7;
+      return [
+        plantInk(tubeSide(center, radius, -1), leading ? 5 : 3,
+          (u, v) => tone(stemColors, .29 + .20 * Math.sin(Math.PI * v)), words(i * 7 + 43), columns, 1.16, leading ? .48 : .37),
+        plantInk(tubeSide(center, radius, 1), leading ? 5 : 3,
+          (u, v) => tone(stemColors, .49 + .44 * Math.sin(Math.PI * v) - .11 * u), words(i * 7), columns, 1.30, leading ? .84 : .70)
+      ];
     });
+    const node = leadingStem(.54);
     const foliage = [
+      [[node.x, node.y], [172, 253], [88, 208], [51, 148], 16],
+      [[node.x, node.y - 3], [254, 230], [290, 204], [307, 186], 15],
       [[168, 190], [130, 151], [93, 118], [78, 128], 12],
       [[196, 246], [178, 225], [100, 211], [65, 201], 15],
       [[215, 255], [173, 242], [142, 210], [144, 188], 10],
@@ -352,12 +393,19 @@ const artwork = (() => {
       [[289, 207], [321, 207], [370, 191], [412, 174], 12],
       [[230, 207], [233, 179], [250, 128], [249, 108], 13],
       [[211, 153], [217, 106], [249, 66], [250, 40], 9]
-    ].map(([a, b, c, d, w], i) => mark(
-      strap(curve(a, b, c, d), (u) => .7 + w * Math.sin(Math.PI * u) ** 1.2,
-        (u, v) => 5 * Math.sin(Math.PI * u) * Math.abs(v * 2 - 1)),
-      8, (u, v) => tone(sepals, .45 + (v > .5 ? .25 : 0) + .23 * u), words(i * 13), 2));
-    pieces.push(piece(stemPatches, .19, .43, tie));
-    pieces.push(piece(foliage, .26, .41, tie));
+    ].flatMap(([a, b, c, d, width], i) => {
+      const center = curve(a, b, c, d);
+      const leaf = strap(center, (u) => .5 + width * Math.sin(Math.PI * u) ** 1.16,
+        (u, v) => 8 * Math.sin(Math.PI * u) * (Math.abs(v * 2 - 1) - .24 * Math.sin(v * tau)));
+      const surface = (u, v) => leaf(clamp(u + .18 * (v - .5) * Math.sin(Math.PI * u)), v);
+      const shade = (u, v) => tone(stemColors, .44 + .26 * Math.sin(v * Math.PI) + .23 * u - .18 * Math.cos(v * tau));
+      return [
+        plantInk(surface, i < 2 ? 10 : 7, shade, words(i * 17 + 8), i < 2 ? 2 : 1, 1.15, i < 2 ? .86 : .64, "#659e80"),
+        plantInk(strap(center, (u) => 1.25 - .9 * u), 1, "#9bba8c", words(i * 17 + 57), i === 0 ? 5 : 3, 1.02, .8)
+      ];
+    });
+    add(stemPatches, .19, .43);
+    add(foliage, .26, .41);
 
     const lowerWrap = [
       fold([[226, 322], [222, 349], [201, 374], [191, 400]],
@@ -377,15 +425,15 @@ const artwork = (() => {
       fold([[327, 226], [311, 275], [268, 304], [240, 334]],
         [[436, 181], [412, 237], [313, 302], [246, 333]], -6, .49, 1)
     ];
-    pieces.push(piece(lowerWrap, .28, .38, tie));
-    pieces.push(piece(cuffs, .28, .37, tie));
+    add(lowerWrap, .28, .38);
+    add(cuffs, .28, .37);
 
     function bloom(flower, index, spider) {
       const { x, y, radius, bearing, tilt, roll, turn, delay } = flower;
       const plane = flowerPlane(x, y, bearing, tilt, roll);
       const center = point(x, y);
       const petals = [];
-      const rows = spider ? 5 : 13;
+      const rows = spider ? 7 : 17;
       for (let k = 0; k < 6; k++) {
         const angle = turn + tau / 6 * k;
         const seed = index * 13 + k * 17 + 16;
@@ -402,26 +450,26 @@ const artwork = (() => {
         };
         const phrases = (row) => {
           if (spider) return love[(seed + row * 7) % love.length];
-          if (row >= 2 && row <= 10 && row % 2 === 0) return love[first + (row - 2) / 2];
+          if (row >= 4 && row <= 12 && row % 2 === 0) return love[first + (row - 4) / 2];
           return love[(first + row * 13 + 20) % love.length];
         };
-        const spacing = spider ? 1.55 : 1.58;
-        const patch = mark(surface, rows, shade, phrases, 1, spacing);
-        if (!spider) patch.edge = tone(ivory, .69 + .24 * Math.cos(angle - .3));
+        const spacing = spider ? 1.45 : 1.36;
+        const edge = spider ? null : tone(ivory, .69 + .24 * Math.cos(angle - .3));
+        const patch = plantInk(surface, rows, shade, phrases, 1, spacing, index === 0 && !spider ? .94 : .79, edge);
         petals.push({ depth, patch });
         if (!spider) {
           for (let row = 0; row < 5; row++) {
-            const v = (2.5 + 2 * row) / rows;
+            const v = (4.5 + 2 * row) / rows;
             const location = surface(.56, v);
             landmarks[first + row] = {
-              x: location.x, y: location.y, surface, v, breadth: spacing / rows, text: love[first + row]
+              x: location.x, y: location.y, surface, v, breadth: spacing / rows, text: love[first + row], weight: patch.weight
             };
           }
         }
       }
       petals.sort((a, b) => a.depth - b.depth);
       for (let i = 0; i < petals.length; i++) {
-        pieces.push(piece([petals[i].patch], delay + i * .018, .27, center));
+        add([petals[i].patch], delay + i * .018, .27, center);
       }
 
       const attachments = [];
@@ -431,12 +479,12 @@ const artwork = (() => {
         attachments.push(...stamen(plane, turn + .23 + tau / 6 * k, reach, spider, index * 15 + k * 7));
       }
       attachments.push(...stamen(plane, turn + 1.1, radius * (spider ? 1.16 : .77), spider, index + 21));
-      pieces.push(piece(attachments, delay + .12, .25, center));
+      add(attachments.map((patch) => ({ ...patch, opacity: .86, weight: 500 })), delay + .12, .25, center);
     }
 
     spiders.forEach((flower, i) => bloom(flower, i, true));
     [1, 2, 3, 4, 0].forEach((index) => bloom(lilyHeads[index], index, false));
-    pieces.push(piece(bow(239, 331, 36, 20, gold, 14, 61), .64, .30, tie));
+    add(bow(239, 331, 36, 20, gold, 14, 61), .64, .30);
     return { pieces, landmarks };
   }
 
@@ -587,11 +635,11 @@ const artwork = (() => {
     }
     function closeup(ctx, index, zoom) {
       prepare();
-      detail ??= renderPieces(model.pieces, crop, 4.3);
+      detail ??= renderPieces(model.pieces, crop, isSecond ? 4.3 : 5.4);
       ctx.drawImage(detail, crop.x, crop.y, crop.w, crop.h);
       if (zoom < 1.85) return;
-      const { surface, v, breadth, text } = model.landmarks[index];
-      wordInk.line(ctx, surface, v, breadth, text, isSecond ? "#ffe4c7" : "#ffd491", .025, .975);
+      const { surface, v, breadth, text, weight } = model.landmarks[index];
+      wordInk.line(ctx, surface, v, breadth, text, isSecond ? "#ffe4c7" : "#ffd491", .025, .975, undefined, weight);
     }
     return { draw, closeup, prepare, get landmarks() { return model.landmarks; } };
   }

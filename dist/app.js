@@ -248,7 +248,7 @@
     dialog.dataset.kind = index === 0 ? "flowers" : "hand";
     dialog.querySelector("#inspect-category").textContent = index === 0 ? "Your bouquet" : "Your second gift";
     dialog.querySelector("#zoom-help").textContent = index === 0
-      ? "Pinch to zoom. Drag across the petals to find another language."
+      ? "Pinch to zoom. Drag across the petals, leaves, and stems."
       : "Pinch to zoom and drag to read the words in the hand.";
     languageControls.hidden = index === 1;
     inspectorContinue.textContent = index === 0 ? "Continue to your second gift" : "Back to your gift";
