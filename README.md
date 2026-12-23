@@ -1,0 +1,21 @@
+# A Christmas Delivery
+
+An interactive Christmas card with two animated gifts. The illustrations are drawn
+on Canvas from text. The bouquet has red spider lilies, white lilies, and green
+wrapping. Its close-up starts in English and lets visitors explore 150 languages
+by dragging, pinching, or using the language menu.
+
+## Run locally
+
+Open `dist/index.html` in a browser. The card is static and needs no package
+installation or build. For an HTTP preview, run `python -m http.server 3000
+--directory dist` from the checkout and visit `http://localhost:3000`.
+
+## Personalize the card
+
+Use a URL fragment such as `#to=Your%20Name&message=Your%20message`. The
+recipient and the second gift's message stay in the URL fragment and are read
+in the visitor's browser. Keep the complete fragment when sharing the card.
+
+Deploy `dist/` as the site root on an HTTPS static host. All fonts and scripts
+used by the card ship with the project.
