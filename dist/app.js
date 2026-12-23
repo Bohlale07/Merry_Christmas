@@ -41,15 +41,22 @@
     const layer = scene.querySelector(".scene-snow");
     const rng = artwork.random(i + 307);
     const fragment = document.createDocumentFragment();
-    for (let n = 0; n < 100; n++) {
-      const speck = document.createElement("i");
-      const size = n < 20 ? 4 + rng() * 8 : 1 + rng() * 2.25;
-      speck.className = n < 20 ? "sparkle" : "";
-      speck.style.left = `${rng() * 100}%`;
-      speck.style.top = `${rng() * 100}%`;
-      speck.style.width = speck.style.height = `${size}px`;
-      speck.style.opacity = .11 + rng() * .5;
-      fragment.append(speck);
+    for (let n = 0; n < 40; n++) {
+      const flake = document.createElement("span");
+      const drift = document.createElement("i");
+      const duration = 21 + rng() * 27;
+      const start = rng();
+      flake.textContent = n % 3 ? "❄︎" : "❅";
+      flake.style.left = `${rng() * 100}%`;
+      flake.style.setProperty("--snow-top", `${start * 100}%`);
+      flake.style.fontSize = `${5 + rng() * 10}px`;
+      flake.style.opacity = .2 + rng() * .47;
+      flake.style.setProperty("--fall", `${duration}s`);
+      flake.style.setProperty("--fall-delay", `${-start * duration}s`);
+      drift.style.setProperty("--sway", `${10 + rng() * 13}s`);
+      drift.style.setProperty("--drift", `${(rng() - .5) * 52}px`);
+      drift.append(flake);
+      fragment.append(drift);
     }
     layer.append(fragment);
   }
@@ -159,31 +166,7 @@
     ctx.translate(view.width / 2, view.height / 2);
     ctx.scale(view.scale, view.scale);
     ctx.translate(-view.x, -view.y);
-    renderer[activeScene].art.closeup(ctx);
-    const marker = currentLandmark();
-    const zoomed = view.scale > view.base * 1.4;
-    ctx.translate(marker.x, marker.y);
-    ctx.rotate(marker.angle);
-    if (zoomed) {
-      ctx.font = `600 ${activeScene === 0 ? 5.6 : 9}px Georgia, serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      const text = activeScene === 0 ? card.languages[view.index].text : card.joke;
-      const width = Math.min(marker.radius * 1.8, ctx.measureText(text).width + 3);
-      ctx.fillStyle = activeScene === 0 ? "#4f302c" : "#382018";
-      ctx.fillRect(-width / 2 - 1, -5, width + 2, 10);
-      ctx.strokeStyle = "#f7dea5";
-      ctx.lineWidth = .35;
-      ctx.strokeRect(-width / 2 - 1, -5, width + 2, 10);
-      ctx.fillStyle = "#fff2d4";
-      ctx.fillText(text, 0, 0, width);
-    } else {
-      ctx.strokeStyle = "#ffebbb";
-      ctx.lineWidth = 1.7 / view.scale;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, marker.radius * .57, marker.radius * .22, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
+    renderer[activeScene].art.closeup(ctx, view.index, view.scale / view.base);
     ctx.restore();
   }
 

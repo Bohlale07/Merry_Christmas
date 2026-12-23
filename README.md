@@ -1,9 +1,10 @@
 # A Christmas Delivery
 
-An interactive Christmas card with two animated gifts. The illustrations are drawn
-on Canvas from text. The bouquet has red spider lilies, white lilies, and green
-wrapping. Its close-up starts in English and lets visitors explore 150 languages
-by dragging, pinching, or using the language menu.
+An interactive Christmas card with two animated gifts and slow snowfall. The
+illustrations project transparent lettering onto the geometry of the presents,
+flowers, wrapping, and hand. The bouquet has red spider lilies and white lilies
+in green wrapping. Its close-up starts in English and lets visitors explore
+150 languages by dragging, pinching, or using the language menu.
 
 ## Run locally
 

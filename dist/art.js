@@ -4,16 +4,6 @@ const artwork = (() => {
   const width = 480;
   const height = 420;
   const love = card.languages.map(({ text }) => text);
-  const quip = [card.joke];
-  const golden = ["#825028", "#c89047", "#ffe3a0", "#ffeac2"];
-  const merlot = ["#550e2b", "#8e2547", "#d24e6b", "#ff9da8"];
-  const rose = ["#5d183b", "#ad4160", "#f7859c", "#ffd2cf"];
-  const pearl = ["#7f7e5b", "#e7ddbb", "#fff8dc", "#fffbe9"];
-  const moss = ["#183e33", "#43745a", "#7eaa7a", "#ccdaa0"];
-  const mint = ["#173d38", "#367a6d", "#a4c5a2", "#c6ead1"];
-  const silver = ["#576a61", "#869c88", "#dce3c8", "#f1f5d9"];
-  const cacao = ["#432119", "#814f3c", "#b67e60", "#f5c69a"];
-  const umber = ["#301612", "#64382b", "#915b45", "#e3b48c"];
   const tau = Math.PI * 2;
   const clamp = (n, min = 0, max = 1) => Math.max(min, Math.min(max, n));
   const mix = (a, b, n) => a + (b - a) * n;
@@ -22,6 +12,17 @@ const artwork = (() => {
     const t = clamp(n);
     return t * t * (3 - 2 * t);
   };
+  const point = (x, y, z = 0) => ({ x, y, z });
+  const blend = (a, b, t) => point(mix(a.x, b.x, t), mix(a.y, b.y, t), mix(a.z, b.z, t));
+  const tone = (colors, t) => colors[Math.round(clamp(t) * (colors.length - 1))];
+  const words = (start = 0) => (i) => love[(i + start) % love.length];
+  const joke = () => card.joke;
+  const scarlet = ["#580919", "#9c0c24", "#d91836", "#f1394e", "#ff5f6a", "#ff9e9e"];
+  const auburn = ["#3f1a13", "#713326", "#a3523d", "#bd7555", "#dfa180", "#f8cba9"];
+  const sepals = ["#133022", "#20543b", "#388459", "#65ad73", "#9bce90", "#d1e2a5"];
+  const silver = ["#293f3b", "#526e68", "#8ba39b", "#b5d4c4", "#e4f6e1"];
+  const gold = ["#614021", "#987042", "#c59354", "#edbe75", "#ffdf9f", "#fff1c7"];
+  const ivory = ["#70764c", "#a3ae7a", "#d0d2aa", "#f2edd0", "#fff6dd", "#fffef5"];
 
   function random(seed) {
     let number = seed;
@@ -31,497 +32,569 @@ const artwork = (() => {
     };
   }
 
-  function stencil(ctx, path, bounds, colors, words, settings = {}) {
-    const [x, y, w, h] = bounds;
-    const { size = 5.5, offset = 0, alpha = .76, light = false, base = true, rotate = 0 } = settings;
-    const shape = new Path2D(path);
-    const shade = ctx.createLinearGradient(x, y + h, x + w * .95, y);
-    shade.addColorStop(0, colors[0]);
-    shade.addColorStop(.56, colors[1]);
-    shade.addColorStop(1, colors[2]);
+  function bezier(a, b, c, d) {
+    return (t) => {
+      const s = 1 - t;
+      const mix4 = (key) => s ** 3 * a[key] + 3 * s * s * t * b[key] + 3 * s * t * t * c[key] + t ** 3 * d[key];
+      return point(mix4("x"), mix4("y"), mix4("z"));
+    };
+  }
+
+  const curve = (...pairs) => bezier(...pairs.map(([x, y, z]) => point(x, y, z)));
+  function strap(center, halfWidth, lift = () => 0) {
+    return (u, v) => {
+      const a = center(clamp(u - .002));
+      const b = center(clamp(u + .002));
+      const middle = center(u);
+      const offset = (v * 2 - 1) * halfWidth(u);
+      const angle = Math.atan2(b.y - a.y, b.x - a.x);
+      return point(middle.x - offset * Math.sin(angle), middle.y + offset * Math.cos(angle) + lift(u, v), middle.z);
+    };
+  }
+
+  function between(a, b, fold = 0) {
+    return (u, v) => {
+      const p = blend(a(u), b(u), v);
+      p.y += fold * Math.sin(Math.PI * v) * Math.sin(Math.PI * u);
+      p.x += fold * .28 * Math.sin(tau * v) * Math.sin(Math.PI * u);
+      return p;
+    };
+  }
+
+  function mark(surface, rows, shade, texts = words(), columns = 1, spacing = 1.22) {
+    const footprint = new Path2D();
+    for (let edge = 0; edge < 2; edge++) {
+      for (let i = 0; i <= 32; i++) {
+        const { x, y } = surface(edge ? 1 - i / 32 : i / 32, edge);
+        if (edge === 0 && i === 0) footprint.moveTo(x, y);
+        else footprint.lineTo(x, y);
+      }
+    }
+    footprint.closePath();
+    return { surface, rows, shade, texts, columns, spacing, footprint };
+  }
+
+  function bounds(patches) {
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (const { surface } of patches) {
+      for (let u = 0; u <= 10; u++) {
+        for (let v = 0; v <= 6; v++) {
+          const { x, y } = surface(u / 10, v / 6);
+          left = Math.min(x, left);
+          top = Math.min(y, top);
+          right = Math.max(x, right);
+          bottom = Math.max(y, bottom);
+        }
+      }
+    }
+    const x = Math.floor(left) - 4;
+    const y = Math.floor(top) - 4;
+    return { x, y, w: Math.ceil(right) - x + 4, h: Math.ceil(bottom) - y + 4 };
+  }
+
+  function piece(patches, start = 0, span = .35, pivot = null) {
+    const box = bounds(patches);
+    const footprint = new Path2D();
+    for (const patch of patches) footprint.addPath(patch.footprint);
+    return {
+      patches, start, span, box, footprint,
+      pivot: pivot ?? point(box.x + box.w / 2, box.y + box.h / 2),
+      image: null
+    };
+  }
+
+  function hideRearInk(ctx, footprint) {
+    // Erase only ink that would be behind this part. Spaces between its
+    // letterforms still have zero alpha and show the actual page background.
     ctx.save();
-    if (base) {
-      ctx.fillStyle = shade;
-      ctx.fill(shape);
-    }
-    ctx.clip(shape);
-    ctx.translate(x + w * .5, y + h * .5);
-    ctx.rotate(rotate);
-    const span = rotate ? Math.hypot(w, h) : w;
-    const rows = rotate ? span : h;
-    ctx.font = `600 ${size}px Georgia, serif`;
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = light ? colors[0] : colors[3];
-    let word = offset;
-    for (let line = -rows / 2 + 2; line < rows / 2 + size; line += size * 1.14) {
-      let left = -span / 2 - (word % 7) * size;
-      ctx.globalAlpha = alpha * (.7 + (word % 4) * .1);
-      while (left < span / 2) {
-        const phrase = words[word++ % words.length];
-        ctx.fillText(phrase, left, line);
-        left += ctx.measureText(phrase).width + size * .62;
-      }
-    }
-    ctx.restore();
-    ctx.strokeStyle = colors[2];
-    ctx.lineWidth = .55;
-    ctx.globalAlpha = .67;
-    ctx.stroke(shape);
-    ctx.globalAlpha = 1;
-  }
-
-  function shape(ctx, d, fill, stroke, thickness = 1) {
-    const p = new Path2D(d);
-    if (fill) {
-      ctx.fillStyle = fill;
-      ctx.fill(p);
-    }
-    if (stroke) {
-      ctx.strokeStyle = stroke;
-      ctx.lineWidth = thickness;
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.stroke(p);
-    }
-  }
-
-  function textGrid(ctx, texts, x, y, w, h, columns, colors, fontSize, inkOnly = false) {
-    const column = w / columns;
-    const row = h / Math.ceil(texts.length / columns);
-    if (!inkOnly) {
-      ctx.fillStyle = colors[1];
-      ctx.fillRect(x, y, w, h);
-    }
-    ctx.fillStyle = colors[3];
-    ctx.font = `600 ${fontSize}px Georgia, serif`;
-    ctx.textBaseline = "middle";
-    ctx.textAlign = "center";
-    texts.forEach((text, index) => {
-      ctx.fillText(text, x + (index % columns + .5) * column,
-        y + (Math.floor(index / columns) + .5) * row, column - .8);
-    });
-    ctx.textAlign = "start";
-  }
-
-  function putBox(ctx, second, top) {
-    const paper = second ? silver : merlot;
-    const trim = second ? mint : golden;
-    const stamp = (path, bounds, colors, settings) => stencil(ctx, path, bounds, colors, love, settings);
-    if (second) {
-      if (!top) {
-        stamp("M108 280 159 248 324 239 374 274 361 365 320 389 151 386 112 360Z", [108, 239, 270, 151], paper, { light: true });
-        stamp("M108 280 153 310 151 386 112 360Z", [107, 280, 50, 108], mint, { size: 4.8, rotate: .5 });
-        stamp("M153 310 322 310 320 389 151 386Z", [150, 310, 173, 80], paper, { light: true, size: 5.4 });
-        stamp("M322 310 374 274 361 365 320 389Z", [321, 274, 54, 115], silver, { light: true, rotate: -.54 });
-        const inscription = ["", "#a5b5a2", "", "#334945d8"];
-        textGrid(ctx, love.slice(0, 75), 157, 313, 60, 59, 5, inscription, 3.6);
-        textGrid(ctx, love.slice(75), 265, 313, 53, 62, 5, inscription, 3.6);
-        stamp("M220 310 260 310 258 388 219 387Z", [218, 310, 44, 80], trim, { size: 5, rotate: -.15 });
-        shape(ctx, "M116 348 151 373 320 376 362 351", null, "#d8dfc2", 1.2);
-        shape(ctx, "M116 354 151 380 320 383 361 358", null, "#435e53", .8);
-        return;
-      }
-      stamp("M100 268 153 226 320 224 382 263 325 301 151 299Z", [100, 224, 282, 80], paper, { light: true, rotate: -.13 });
-      stamp("M100 268 151 299 325 301 382 263 379 287 326 321 150 319 102 292Z", [100, 263, 282, 59], silver, { light: true });
-      stamp("M211 227 254 226 265 300 263 321 219 320 220 300Z", [210, 225, 56, 97], trim);
-      stamp("M128 243 354 246 373 258 110 258Z", [110, 242, 266, 18], trim, { size: 3.5 });
-    } else {
-      if (!top) {
-        stamp("M91 251 190 209 355 226 386 260 372 351 295 393 106 359Z", [90, 209, 296, 184], paper, { offset: 27 });
-        stamp("M291 282 385 258 372 352 295 393Z", [291, 257, 95, 138], rose, { rotate: -.47, offset: 51 });
-        stamp("M91 251 294 281 295 393 106 359Z", [91, 252, 206, 142], paper, { rotate: .15, offset: 0 });
-        ctx.save();
-        ctx.transform(1, .159, 0, 1, 0, -16);
-        textGrid(ctx, love, 107, 272, 181, 79, 8, ["", "#761e3a", "", "#ffd0b3a6"], 3.8);
-        ctx.restore();
-        stamp("M169 262 198 267 202 376 173 371Z", [165, 262, 39, 114], trim, { size: 4.4, rotate: .18 });
-        stamp("M335 272 358 265 352 362 330 374Z", [330, 264, 30, 111], trim, { size: 4, rotate: -.4 });
-        shape(ctx, "M106 357 295 391 373 349", null, "#e46782", 1);
-        return;
-      }
-      stamp("M77 240 166 191 376 219 400 249 298 281Z", [77, 190, 324, 92], rose, { rotate: .13, offset: 34 });
-      stamp("M77 240 298 281 400 249 394 278 299 314 81 271Z", [77, 240, 325, 75], paper, { rotate: .14, offset: 73 });
-      stamp("M159 254 262 204 292 208 194 261 195 293 165 288Z", [159, 204, 134, 90], trim, { rotate: -.25 });
-      stamp("M130 212 354 244 375 257 351 267 113 226Z", [112, 210, 264, 57], trim, { size: 4.7, rotate: .1 });
-      stamp("M337 270 362 262 358 292 333 301Z", [332, 262, 31, 40], trim, { size: 4.4 });
-      shape(ctx, "M80 241 298 282 398 250", null, "#ffe3a099", 1);
-    }
-
-    const knot = second ? [237, 247] : [222, 230];
-    ctx.save();
-    ctx.translate(...knot);
-    ctx.scale(second ? .81 : 1, second ? .82 : 1);
-    stamp("M-8 -1 C-20 7 -42 16 -66 30 Q-34 28 -52 48 C-18 26 -4 24 6 4Z", [-67, -4, 75, 54], trim, { rotate: -.5 });
-    stamp("M4 -3 C28 0 52 12 73 27 L57 25 61 46 C40 31 17 19 0 8Z", [0, -5, 75, 52], trim, { rotate: .5 });
-    stamp("M-3 2 C-16 -18 -46 -61 -75 -60 C-95 -61 -100 -41 -89 -24 C-69 1 -36 10 -3 2Z", [-99, -65, 98, 75], trim, { rotate: .35 });
-    stamp("M4 4 C16 -17 45 -61 79 -59 C101 -56 96 -36 84 -24 C58 4 33 7 4 4Z", [0, -62, 100, 73], trim, { rotate: -.34 });
-    stamp("M-9 -1 C-35 -6 -74 -15 -80 -38 C-61 -28 -38 -18 -7 -3Z", [-83, -40, 78, 41], [trim[0], trim[0], trim[1], trim[2]], { size: 4.5 });
-    stamp("M9 0 C31 -8 73 -13 81 -38 C58 -24 32 -20 8 -4Z", [7, -40, 77, 42], [trim[0], trim[0], trim[1], trim[2]], { size: 4.5 });
-    stamp("M-17 -7 Q-14 -17 3 -15 Q19 -15 19 2 Q18 13 2 13 Q-12 12 -17 -7Z", [-19, -17, 39, 33], trim, { size: 4.7 });
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.fill(footprint);
     ctx.restore();
   }
 
-  function sprite(bounds, paint, density = 3) {
-    const [rawX, rawY, w, h] = bounds;
-    const x = Math.floor(rawX) - 1;
-    const y = Math.floor(rawY) - 1;
+  function renderPieces(pieces, box, density) {
     const bitmap = document.createElement("canvas");
-    bitmap.width = Math.ceil((w + 3) * density);
-    bitmap.height = Math.ceil((h + 3) * density);
+    bitmap.width = Math.ceil(box.w * density);
+    bitmap.height = Math.ceil(box.h * density);
     const ctx = bitmap.getContext("2d");
     ctx.scale(density, density);
-    ctx.translate(-x, -y);
-    paint(ctx);
-    return { x, y, w: bitmap.width / density, h: bitmap.height / density, bitmap };
+    ctx.translate(-box.x, -box.y);
+    for (const { patches } of pieces) {
+      for (const patch of patches) {
+        hideRearInk(ctx, patch.footprint);
+        wordInk.patch(ctx, patch);
+      }
+    }
+    return bitmap;
   }
 
-  function drawSprite(ctx, image) {
-    ctx.drawImage(image.bitmap, image.x, image.y, image.w, image.h);
+  function renderPiece(ctx, part) {
+    part.image ??= renderPieces([part], part.box, 2.75);
+    const { x, y, w, h } = part.box;
+    hideRearInk(ctx, part.footprint);
+    ctx.drawImage(part.image, x, y, w, h);
   }
 
-  function makeBouquet() {
+  function bow(x, y, width, height, palette, seed, length) {
+    const ink = (u, v) => tone(palette, .26 + .68 * Math.sin(Math.PI * v) - .17 * Math.sin(u * tau));
+    const strips = [];
+    for (const side of [-1, 1]) {
+      const ratio = side < 0 ? 1 : .88;
+      const tip = (u, v) => {
+        const a = u * tau;
+        const wide = Math.sin(Math.PI * u);
+        const band = (v - .5) * width * .235 * (.48 + .52 * wide);
+        return point(
+          x + side * (width * ratio * wide + band * Math.sin(a) * .57),
+          y - height * .89 * wide + side * height * .28 * Math.sin(a) + band * Math.cos(a)
+        );
+      };
+      const tail = strap(curve([x, y + 2], [x + side * width * .4, y + height * .55],
+        [x + side * width * 1.28, y + length * .56], [x + side * width * 1.23, y + length]),
+        (u) => width * (.12 + .075 * u), (u, v) => 8 * smooth((u - .84) / .16) * (1 - Math.abs(v * 2 - 1)));
+      strips.push(mark(tail, 10, ink, words(seed + side + 2), 2));
+      strips.push(mark(tip, 10, ink, words(seed + side + 30), 3));
+    }
+    const knot = strap(curve([x - width * .18, y - 1], [x - width * .1, y - 4],
+      [x + width * .12, y - 4], [x + width * .19, y]), (u) => 2 + width * .1 * Math.sin(Math.PI * u));
+    strips.push(mark(knot, 6, ink, words(seed + 70)));
+    return strips;
+  }
+
+  function cube(second) {
+    const half = 76;
+    const seam = 135;
+    const full = 152;
+    const yaw = second ? .92 : .59;
+    const pitch = .44;
+    const project = (x, y, z) => {
+      const horizontal = x * Math.cos(yaw) - y * Math.sin(yaw);
+      const forward = x * Math.sin(yaw) + y * Math.cos(yaw);
+      const depth = forward * Math.cos(pitch) + z * Math.sin(pitch);
+      const scale = 950 / (950 - depth);
+      const vertical = forward * Math.sin(pitch) - z * Math.cos(pitch);
+      return point(240 + horizontal * scale, 338 + vertical * scale, depth);
+    };
+    const tiling = (a, b, c, d) => (u, v) => {
+      const x = mix(mix(a[0], b[0], u), mix(c[0], d[0], u), v);
+      const y = mix(mix(a[1], b[1], u), mix(c[1], d[1], u), v);
+      const z = mix(mix(a[2], b[2], u), mix(c[2], d[2], u), v);
+      return project(x, y, z);
+    };
+    const front = (minX, maxX, y, z, low) => tiling(
+      [minX, y, z], [maxX, y, z], [minX, y, low], [maxX, y, low]);
+    const right = (minY, maxY, x, z, low) => tiling(
+      [x, minY, z], [x, maxY, z], [x, minY, low], [x, maxY, low]);
+    const top = (minX, maxX, minY, maxY, z) => tiling(
+      [minX, minY, z], [maxX, minY, z], [minX, maxY, z], [maxX, maxY, z]);
+    const paper = second ? silver : scarlet;
+    const trim = second ? sepals : gold;
+    const color = (pal, shade, slope) => (u, v) => tone(pal, shade + slope * v + .12 * (1 - u));
+    const wide = 15;
+    const frontFace = (z, low, h, n, shade, offset) => [
+      mark(front(-h, -wide, h, z, low), n, color(paper, shade, -.20), words(offset), 2, 1.34),
+      mark(front(-wide, wide, h, z, low), n, color(trim, .91, -.19), words(offset + n * 2), 1, 1.35),
+      mark(front(wide, h, h, z, low), n, color(paper, shade, -.20), words(offset + n * 3), 2, 1.34)
+    ];
+    const rightFace = (z, low, h, n, shade, offset) => [
+      mark(right(-h, -wide, h, z, low), n, color(paper, shade, -.18), words(offset), 2, 1.3),
+      mark(right(-wide, wide, h, z, low), n, color(trim, .60, -.16), words(offset + n * 2), 1, 1.31),
+      mark(right(wide, h, h, z, low), n, color(paper, shade, -.18), words(offset + n * 3), 2, 1.3)
+    ];
+    const base = piece([
+      ...frontFace(seam, 0, half, 29, .78, 0),
+      ...rightFace(seam, 0, half, 29, .53, 130),
+    ]);
+    const inside = piece([
+      mark(front(-half + 4, half - 4, -half + 4, seam, seam - 28), 8, color(paper, .35, -.25), words(65), 4),
+      mark(right(-half + 4, half - 4, -half + 4, seam, seam - 28), 8, color(paper, .37, -.23), words(80), 4),
+      mark(top(-half, half, -half, -half + 4, seam), 1, color(paper, .75, 0), words(20), 4),
+      mark(top(-half, -half + 4, -half, half, seam), 28, color(paper, .56, 0), words(10)),
+      mark(top(-half, half, half - 4, half, seam), 1, color(paper, .68, 0), words(37), 4),
+      mark(top(half - 4, half, -half, half, seam), 28, color(paper, .55, 0), words(22))
+    ]);
+    const cap = half + 2;
+    const topPatches = [];
+    const breaks = [-cap, -wide, wide, cap];
+    for (let row = 0; row < 3; row++) {
+      for (let column = 0; column < 3; column++) {
+        const band = row === 1 || column === 1;
+        const face = top(breaks[column], breaks[column + 1], breaks[row], breaks[row + 1], full);
+        topPatches.push(mark(face, row === 1 ? 8 : 15,
+          color(band ? trim : paper, band ? .92 : .81, -.10), words(26 + row * 36 + column * 15), column === 1 ? 1 : 2));
+      }
+    }
+    const knot = project(0, 0, full);
+    const lid = piece([
+      ...topPatches,
+      ...frontFace(full, seam + 1.6, cap, 5, .79, 28),
+      ...rightFace(full, seam + 1.6, cap, 5, .56, 72),
+      ...bow(knot.x, knot.y - 6, second ? 54 : 61, second ? 32 : 37, trim, 38, 22)
+    ]);
+    const mouth = project(0, 0, seam);
+    return { base, lid, inside, mouth };
+  }
+
+  // A local tilted flower plane supplies both projected geometry and depth.
+  function flowerPlane(x, y, bearing, tilt, roll) {
+    const cos = Math.cos(bearing);
+    const sin = Math.sin(bearing);
+    return (a, b, z) => {
+      const side = a * Math.cos(roll) - b * Math.sin(roll);
+      const run = a * Math.sin(roll) + b * Math.cos(roll);
+      const reach = run * Math.cos(tilt) - z * Math.sin(tilt);
+      return point(x + side * cos - reach * sin, y + side * sin + reach * cos,
+        run * Math.sin(tilt) + z * Math.cos(tilt));
+    };
+  }
+
+  function petal(plane, angle, size, seed, spider) {
+    const rng = random(seed);
+    const length = size * mix(.89, 1.10, rng());
+    const breadth = size * (spider ? .103 : mix(.265, .348, rng()));
+    const bend = (rng() - .48) * length * (spider ? .32 : .19);
+    return (u, v) => {
+      const side = v * 2 - 1;
+      const tip = smooth((u - .64) / .36);
+      const pulse = Math.sin(Math.PI * clamp(u));
+      const edge = Math.sin(u * tau * (spider ? 3.3 : 1.75) + seed * .33);
+      const profile = spider ? .17 + .79 * pulse : .045 + pulse ** .87 * (.76 + .25 * u);
+      const widthWave = 1 + edge * (spider ? .41 : .105) * Math.abs(side);
+      const lateral = side * breadth * profile * widthWave + bend * u * u;
+      const back = spider ? .23 * tip : .10 * tip;
+      const along = length * (.035 + u - back + side * .07 * u * u);
+      const rise = spider
+        ? length * (.27 * Math.sin(Math.PI * u * .89) - .73 * tip + .10 * edge * u)
+        : length * (.39 * Math.sin(Math.PI * u * .73) - .59 * tip + .13 * side * side * pulse + .035 * edge * side);
+      return plane(along * Math.cos(angle) - lateral * Math.sin(angle),
+        along * Math.sin(angle) + lateral * Math.cos(angle), rise);
+    };
+  }
+
+  function stamen(plane, angle, length, red, seed) {
+    const factor = red ? 1 : .62;
+    const x = Math.cos(angle) * length * factor;
+    const y = Math.sin(angle) * length * factor;
+    const direction = red ? .39 : .31;
+    const line = strap(bezier(plane(0, 0, 2), plane(x * .23, y * .27, length * .68),
+      plane(x * .60 - y * direction, y * .60 + x * direction, length * (red ? .82 : .66)),
+      plane(x, y, length * (red ? .71 : .65))), (u) => mix(red ? 1.68 : 1.9, red ? .97 : 1.06, u));
+    const tip = line(1, .5);
+    const start = line(.93, .5);
+    const a = Math.atan2(tip.y - start.y, tip.x - start.x) + (red ? .32 : .67);
+    const reach = red ? 4.5 : 6.8;
+    const anther = strap(curve(
+      [tip.x - Math.cos(a) * reach, tip.y - Math.sin(a) * reach],
+      [tip.x - Math.cos(a) * reach * .35 + 2, tip.y - Math.sin(a) * reach * .25],
+      [tip.x + Math.cos(a) * reach * .35 + 2, tip.y + Math.sin(a) * reach * .3],
+      [tip.x + Math.cos(a) * reach, tip.y + Math.sin(a) * reach]),
+    (u) => (.36 + .64 * Math.sin(Math.PI * u)) * (red ? 2.03 : 2.85));
+    return [
+      mark(line, 1, (u) => red ? tone(scarlet, .74 + .24 * u) : tone(sepals, .67 + .32 * u), words(seed), red ? 2 : 1, 1),
+      mark(anther, 3, (u, v) => red ? tone(scarlet, .54 + .39 * v) : tone(["#a85235", "#d37740", "#ef9855", "#ffd184"], .31 + .67 * v), words(seed + 42), 1, 1.32)
+    ];
+  }
+
+  function bouquet() {
     const pieces = [];
     const landmarks = [];
-    const add = (bounds, paint, start, span, cx, cy) =>
-      pieces.push({ image: sprite(bounds, paint), start, span, cx, cy });
-    const floral = (ctx, path, bounds, palette = moss, settings) =>
-      stencil(ctx, path, bounds, palette, love, settings);
-    const stemEnds = [[132, 132], [234, 68], [330, 111], [185, 178], [293, 186], [90, 91], [345, 57], [384, 157]];
-    add([84, 47, 305, 320], (ctx) => {
-      floral(ctx, "M245 352 Q197 289 131 150 Q111 100 86 91 Q109 143 139 189 Q199 307 239 354Z", [83, 88, 167, 270], moss, { rotate: .9 });
-      stemEnds.forEach(([x, y], index) => {
-        const near = 237 + (index - 4) * 2;
-        const base = `M${near} 356 Q${(x + near) / 2} ${y + 87} ${x} ${y}`;
-        shape(ctx, base, null, "#19372c", 6);
-        shape(ctx, base, null, "#729a65", 2.6);
-      });
-    }, .13, .46, 237, 351);
-
-    const foliage = [
-      ["M125 172 Q70 167 54 115 Q118 116 131 169Z", [52, 114, 80, 60], .23, .46],
-      ["M158 132 Q123 88 147 35 Q175 81 158 132Z", [130, 33, 39, 102], .28, -.65],
-      ["M249 117 Q251 57 287 25 Q286 78 249 117Z", [246, 22, 45, 98], .25, -.63],
-      ["M337 157 Q367 98 411 99 Q398 149 337 157Z", [334, 97, 80, 62], .27, -.27],
-      ["M310 230 Q355 180 405 197 Q365 231 310 230Z", [306, 178, 103, 55], .34, -.28],
-      ["M176 238 Q110 234 77 187 Q145 181 176 238Z", [75, 181, 104, 61], .32, .38],
-      ["M221 201 Q189 172 207 129 Q246 157 221 201Z", [195, 126, 40, 77], .26, .31]
+    const tie = point(237, 329);
+    const paper = ["#153528", "#296048", "#448362", "#64a878", "#90c88c", "#b7d5a7"];
+    function fold(a, b, crease, light, offset) {
+      return {
+        ...mark(between(curve(...a), curve(...b), crease), 18,
+          (u, v) => tone(paper, light + .32 * Math.sin(Math.PI * v) - .18 * u + .29 * (1 - smooth(v * 6))),
+          words(offset), 3, 1.5),
+        edge: tone(paper, light + .26)
+      };
+    }
+    const pinch = [237, 327];
+    const back = [
+      fold([[51, 153], [74, 238], [177, 294], [231, 332]],
+        [[108, 90], [125, 205], [201, 287], pinch], 13, .29, 19),
+      fold([[105, 89], [124, 219], [209, 278], pinch],
+        [[202, 41], [194, 187], [222, 279], [246, 326]], -19, .20, 56),
+      fold([[198, 46], [185, 190], [224, 294], [240, 328]],
+        [[324, 66], [330, 185], [286, 284], [244, 326]], -18, .25, 103),
+      fold([[324, 63], [320, 181], [285, 288], [243, 326]],
+        [[403, 120], [412, 200], [303, 291], [243, 331]], 19, .36, 48),
+      fold([[394, 130], [392, 211], [284, 291], [246, 332]],
+        [[441, 174], [412, 243], [307, 302], [245, 334]], 13, .46, 96)
     ];
-    foliage.forEach(([path, rect, start, rotate]) => {
-      add(rect, (ctx) => floral(ctx, path, rect, moss, { rotate, size: 4.65 }), start, .3, rect[0] + rect[2] / 2, rect[1] + rect[3]);
+    pieces.push(piece(back, .17, .36, tie));
+
+    const lilyHeads = [
+      { x: 218, y: 171, radius: 92, bearing: -.14, tilt: .28, roll: .10, turn: -.50, delay: .48 },
+      { x: 156, y: 80, radius: 60, bearing: .53, tilt: .68, roll: .34, turn: -.16, delay: .41 },
+      { x: 279, y: 81, radius: 44, bearing: -.25, tilt: .72, roll: .28, turn: .34, delay: .45 },
+      { x: 108, y: 151, radius: 43, bearing: .12, tilt: 1.02, roll: .88, turn: -.2, delay: .47 },
+      { x: 298, y: 219, radius: 53, bearing: -.61, tilt: .65, roll: .25, turn: .22, delay: .53 }
+    ];
+    const spiders = [
+      { x: 276, y: 80, radius: 41, bearing: -.37, tilt: .87, roll: .22, turn: .29, delay: .39 },
+      { x: 348, y: 107, radius: 47, bearing: -.62, tilt: .74, roll: -.12, turn: .63, delay: .42 },
+      { x: 373, y: 148, radius: 49, bearing: -.42, tilt: .62, roll: .28, turn: .15, delay: .45 },
+      { x: 346, y: 176, radius: 56, bearing: .03, tilt: .67, roll: -.47, turn: .45, delay: .49 },
+      { x: 110, y: 105, radius: 37, bearing: -.31, tilt: .78, roll: .22, turn: .33, delay: .42 },
+      { x: 129, y: 200, radius: 39, bearing: .24, tilt: .49, roll: -.14, turn: -.26, delay: .52 }
+    ];
+    const stemPatches = [...spiders, ...lilyHeads].map(({ x, y }, i) => {
+      const stem = strap(curve([236 + (i % 6 - 2) * 2, 341], [236 + (x - 237) * .31, 258],
+        [x - (i % 3) * 9, y + 43], [x, y + 2]), (u) => 2.4 - u * .75);
+      return mark(stem, 3, (u, v) => tone(sepals, mix(.44, .8, v) - .25 * u), words(i * 7), 5);
     });
+    const foliage = [
+      [[168, 190], [130, 151], [93, 118], [78, 128], 12],
+      [[196, 246], [178, 225], [100, 211], [65, 201], 15],
+      [[215, 255], [173, 242], [142, 210], [144, 188], 10],
+      [[279, 248], [307, 248], [355, 217], [390, 203], 15],
+      [[274, 213], [284, 194], [314, 152], [324, 137], 13],
+      [[289, 207], [321, 207], [370, 191], [412, 174], 12],
+      [[230, 207], [233, 179], [250, 128], [249, 108], 13],
+      [[211, 153], [217, 106], [249, 66], [250, 40], 9]
+    ].map(([a, b, c, d, w], i) => mark(
+      strap(curve(a, b, c, d), (u) => .7 + w * Math.sin(Math.PI * u) ** 1.2,
+        (u, v) => 5 * Math.sin(Math.PI * u) * Math.abs(v * 2 - 1)),
+      8, (u, v) => tone(sepals, .45 + (v > .5 ? .25 : 0) + .23 * u), words(i * 13), 2));
+    pieces.push(piece(stemPatches, .19, .43, tie));
+    pieces.push(piece(foliage, .26, .41, tie));
 
-    // The folded outer paper is painted before the front flowers, like a florist's wrap.
-    add([89, 164, 297, 221], (ctx) => {
-      floral(ctx, "M91 173 169 198 252 202 369 167 352 244 Q306 310 250 349 258 383 Q235 387 211 377 L221 343 Q150 303 105 237Z",
-        [89, 167, 284, 221], moss, { offset: 33, rotate: .32, size: 5.4 });
-      floral(ctx, "M101 170 157 202 229 344 211 378 Q159 332 119 274Z",
-        [101, 168, 131, 213], ["#113d31", "#3e6f53", "#91b781", "#c9db9e"], { rotate: .8, offset: 13 });
-      floral(ctx, "M248 345 291 205 378 172 347 266 Q300 317 248 345Z",
-        [246, 171, 134, 177], ["#244e3d", "#67936a", "#a7bc84", "#ebecb5"], { rotate: -.64, offset: 82 });
-      floral(ctx, "M115 219 228 253 348 223 Q308 300 245 347 L254 378 Q233 384 214 376 L227 346 Q171 310 115 219Z",
-        [113, 218, 237, 163], ["#16463b", "#528365", "#9bb67b", "#e5efad"], { rotate: .26, offset: 22 });
-      shape(ctx, "M115 219 228 254 348 223 M228 253 240 336 M99 174 157 203 M291 206 375 173",
-        null, "#d4e0ad9c", .95);
-    }, .18, .42, 236, 369);
-
-    function spider(x, y, scale, twist, start) {
-      const rng = random(x);
-      const petal = "M0 1 C10 -5 14 -12 21 -10 Q28 -6 33 -11 Q39 -15 48 -10 Q52 -5 60 -8 Q65 -14 73 -11 C65 -5 68 1 60 1 Q53 -4 47 2 Q42 8 35 5 Q26 -1 23 5 Q16 11 11 6 Q5 3 0 1Z";
-      for (let i = 0; i < 7; i++) {
-        const angle = twist + tau / 7 * i;
-        const rect = [x - 76 * scale, y - 76 * scale, 152 * scale, 152 * scale];
-        const offset = Math.floor(rng() * 150);
-        add(rect, (ctx) => {
-          ctx.translate(x, y);
-          ctx.rotate(angle);
-          ctx.scale(scale, scale);
-          floral(ctx, petal, [0, -16, 75, 29], rose, { size: 4.5, offset, rotate: -.1 });
-          shape(ctx, "M2 1 Q15 -4 23 -5 T45 -5 T72 -11", null, "#ffb9a9a6", .7);
-        }, start + i * .013, .29, x, y);
-      }
-      add([x - 81 * scale, y - 84 * scale, 165 * scale, 164 * scale], (ctx) => {
-        ctx.translate(x, y);
-        ctx.scale(scale, scale);
-        for (let i = 0; i < 10; i++) {
-          ctx.save();
-          ctx.rotate(twist + i * tau / 10 + .15);
-          const end = 56 + rng() * 24;
-          const bend = -17 - rng() * 24;
-          shape(ctx, `M0 0 Q23 -4 38 -14 Q${end - 8} ${bend - 5} ${end} ${bend}`, null, "#ff9e9c", 1.05);
-          shape(ctx, `M${end - 1} ${bend} l4 1`, null, "#ffe0a2", 1.8);
-          ctx.restore();
-        }
-      }, start + .15, .26, x, y);
-    }
-
-    spider(108, 93, .84, .4, .42);
-    spider(350, 69, .89, .95, .40);
-    spider(370, 163, .70, .1, .52);
-
-    const lilies = [
-      // Front center is first in the reading order. It is painted last for clear petals.
-      { x: 227, y: 179, scale: 1.07, twist: -.33, start: .58, group: 0 },
-      { x: 241, y: 77, scale: .84, twist: .42, start: .43, group: 1 },
-      { x: 147, y: 139, scale: .79, twist: -.15, start: .48, group: 2 },
-      { x: 315, y: 122, scale: .79, twist: .39, start: .5, group: 3 },
-      { x: 306, y: 210, scale: .66, twist: -.51, start: .61, group: 4 }
+    const lowerWrap = [
+      fold([[226, 322], [222, 349], [201, 374], [191, 400]],
+        [[236, 326], [238, 354], [232, 387], [236, 412]], -12, .42, 24),
+      fold([[235, 327], [238, 353], [232, 387], [235, 410]],
+        [[244, 325], [260, 352], [278, 379], [284, 397]], 13, .47, 71),
+      fold([[242, 330], [248, 360], [255, 377], [263, 405]],
+        [[248, 329], [275, 349], [287, 374], [301, 388]], 6, .24, 16)
     ];
+    const cuffs = [
+      fold([[52, 175], [89, 240], [163, 273], [232, 337]],
+        [[108, 211], [127, 252], [198, 301], [242, 332]], 11, .55, 10),
+      fold([[109, 211], [142, 254], [196, 298], [240, 333]],
+        [[192, 238], [194, 271], [229, 309], [241, 331]], -19, .41, 39),
+      fold([[192, 238], [205, 282], [230, 303], [240, 331]],
+        [[328, 224], [307, 265], [269, 300], [244, 334]], 14, .48, 89),
+      fold([[327, 226], [311, 275], [268, 304], [240, 334]],
+        [[436, 181], [412, 237], [313, 302], [246, 333]], -6, .49, 1)
+    ];
+    pieces.push(piece(lowerWrap, .28, .38, tie));
+    pieces.push(piece(cuffs, .28, .37, tie));
 
-    function lily({ x, y, scale, twist, start, group }) {
-      const rng = random(x + 21);
-      const petal = "M0 0 C12 -7 22 -16 38 -17 Q57 -18 72 -5 Q64 -1 60 5 C51 17 33 16 25 14 Q10 10 0 0Z";
-      const order = [1, 3, 5, 2, 4, 0];
-      order.forEach((index, n) => {
-        const angle = twist + tau / 6 * index;
-        const first = group * 30 + index * 5;
-        const stretch = .89 + rng() * .17;
-        const rect = [x - 77 * scale, y - 77 * scale, 154 * scale, 154 * scale];
-        add(rect, (ctx) => {
-          ctx.translate(x, y);
-          ctx.rotate(angle);
-          ctx.scale(scale * stretch, scale);
-          floral(ctx, petal, [0, -19, 74, 37],
-            index % 2 ? pearl : ["#878466", "#eee3c3", "#fff8dc", "#fffdf3"],
-            { light: true, offset: first + 6, size: 3.35, alpha: .56, rotate: -.08 });
-          shape(ctx, "M4 0 Q38 -4 68 -5", null, "#fffdf2df", .9);
-          const vein = ctx.createLinearGradient(0, 0, 35, 2);
-          vein.addColorStop(0, "#819b5cb8");
-          vein.addColorStop(1, "#c8c28400");
-          shape(ctx, "M0 0 Q14 -7 38 -3 Q18 7 0 0Z", vein);
-          textGrid(ctx, love.slice(first, first + 5), 21, -9.4, 39.5, 20, 1,
-            ["", "", "", "#5a4d40b5"], 3.6, true);
-          for (let spot = 0; spot < 11; spot++) {
-            const r = random(first * 23 + spot);
-            ctx.fillStyle = spot % 2 ? "#9d535673" : "#7866458a";
-            ctx.beginPath();
-            ctx.ellipse(6 + r() * 13, (r() - .5) * 14, .5 + r() * .65, .4, r(), 0, tau);
-            ctx.fill();
+    function bloom(flower, index, spider) {
+      const { x, y, radius, bearing, tilt, roll, turn, delay } = flower;
+      const plane = flowerPlane(x, y, bearing, tilt, roll);
+      const center = point(x, y);
+      const petals = [];
+      const rows = spider ? 5 : 13;
+      for (let k = 0; k < 6; k++) {
+        const angle = turn + tau / 6 * k;
+        const seed = index * 13 + k * 17 + 16;
+        const surface = petal(plane, angle, radius * (k % 2 ? .91 : 1.05), seed, spider);
+        const first = index * 30 + k * 5;
+        const depth = surface(.61, .5).z;
+        const shade = (u, v) => {
+          const fold = Math.cos((v - .42) * Math.PI);
+          const light = Math.cos(angle - .9) * .15 + (k % 2) * .08;
+          if (spider) return tone(scarlet, .54 + .26 * fold + light + .13 * u + .14 * Math.cos(u * tau * 2));
+          if (u < .18) return tone(sepals, .55 + u * 1.7 + .1 * fold);
+          if (u < .42 && (Math.round(u * 48 + k * 9 + v * 22) % 8 === 0)) return "#b7756c";
+          return tone(ivory, .65 + .35 * fold + light + .18 * u);
+        };
+        const phrases = (row) => {
+          if (spider) return love[(seed + row * 7) % love.length];
+          if (row >= 2 && row <= 10 && row % 2 === 0) return love[first + (row - 2) / 2];
+          return love[(first + row * 13 + 20) % love.length];
+        };
+        const spacing = spider ? 1.55 : 1.58;
+        const patch = mark(surface, rows, shade, phrases, 1, spacing);
+        if (!spider) patch.edge = tone(ivory, .69 + .24 * Math.cos(angle - .3));
+        petals.push({ depth, patch });
+        if (!spider) {
+          for (let row = 0; row < 5; row++) {
+            const v = (2.5 + 2 * row) / rows;
+            const location = surface(.56, v);
+            landmarks[first + row] = {
+              x: location.x, y: location.y, surface, v, breadth: spacing / rows, text: love[first + row]
+            };
           }
-        }, start + n * .026, .24, x, y);
-        for (let line = 0; line < 5; line++) {
-          const u = 40.75 * scale * stretch;
-          const v = (-9.4 + (line + .5) * 4) * scale;
-          landmarks[first + line] = {
-            x: x + u * Math.cos(angle) - v * Math.sin(angle),
-            y: y + u * Math.sin(angle) + v * Math.cos(angle),
-            radius: 43 * scale,
-            angle
-          };
         }
-      });
-      add([x - 33 * scale, y - 35 * scale, 69 * scale, 71 * scale], (ctx) => {
-        ctx.translate(x, y);
-        ctx.scale(scale, scale);
-        for (let i = 0; i < 6; i++) {
-          ctx.save();
-          ctx.rotate(twist + i * tau / 6);
-          const reach = 21 + rng() * 10;
-          shape(ctx, `M0 0 Q${reach / 2} -2 ${reach} -6`, null, "#a7ac6b", 1.25);
-          shape(ctx, `M${reach - 4} -8 q5 1 7 4`, null, "#a46533", 2.8);
-          shape(ctx, `M${reach - 4} -8 q4 0 7 3`, null, "#e6ab5b", 1.15);
-          ctx.restore();
-        }
-        shape(ctx, "M1 1 Q7 -10 11 -17", null, "#89975a", 1.65);
-        shape(ctx, "M10 -17 q2 -2 4 0", null, "#d77d71", 2.6);
-      }, start + .19, .2, x, y);
+      }
+      petals.sort((a, b) => a.depth - b.depth);
+      for (let i = 0; i < petals.length; i++) {
+        pieces.push(piece([petals[i].patch], delay + i * .018, .27, center));
+      }
+
+      const attachments = [];
+      for (let k = 0; k < 6; k++) {
+        const variation = 1 + .12 * Math.sin((index + 1) * (k + 1));
+        const reach = radius * variation * (spider ? 1.53 : .70);
+        attachments.push(...stamen(plane, turn + .23 + tau / 6 * k, reach, spider, index * 15 + k * 7));
+      }
+      attachments.push(...stamen(plane, turn + 1.1, radius * (spider ? 1.16 : .77), spider, index + 21));
+      pieces.push(piece(attachments, delay + .12, .25, center));
     }
 
-    [1, 2, 3, 4, 0].forEach((i) => lily(lilies[i]));
-
-    add([186, 322, 109, 51], (ctx) => {
-      floral(ctx, "M222 337 Q242 330 252 337 L247 350 Q232 353 224 350Z", [220, 330, 34, 24], golden, { size: 4 });
-      floral(ctx, "M236 339 C225 324 205 315 197 327 C193 341 221 347 233 342 L194 357 201 370 233 347Z",
-        [191, 320, 47, 51], golden, { size: 4 });
-      floral(ctx, "M240 339 C250 322 274 319 282 331 C281 343 260 347 243 343 L279 360 267 369 240 348Z",
-        [239, 321, 45, 51], golden, { size: 4 });
-      floral(ctx, "M232 336 Q238 330 245 335 L246 345 Q238 352 231 345Z", [230, 332, 18, 18], golden, { size: 3.7 });
-    }, .65, .29, 239, 345);
-
+    spiders.forEach((flower, i) => bloom(flower, i, true));
+    [1, 2, 3, 4, 0].forEach((index) => bloom(lilyHeads[index], index, false));
+    pieces.push(piece(bow(239, 331, 36, 20, gold, 14, 61), .64, .30, tie));
     return { pieces, landmarks };
   }
 
-  function makeHand() {
-    const parts = [
-      { name: "wrist", d: "M170 309 Q188 302 248 302 Q302 301 321 319 L309 368 Q261 385 180 363Z", rect: [168, 301, 155, 80], start: .17, color: umber },
-      { name: "middle finger", d: "M215 248 Q210 220 218 193 L229 138 Q233 127 231 111 L235 52 Q236 26 254 21 Q277 18 281 43 L278 113 Q280 132 272 153 L264 209 Q264 239 253 252Z",
-        rect: [210, 17, 76, 238], start: .29, color: cacao },
-      { name: "palm", d: "M172 337 Q156 320 160 284 Q148 259 151 234 Q150 205 169 182 Q190 171 217 187 Q236 180 254 187 Q281 172 297 191 Q328 187 340 211 Q355 229 347 270 Q344 301 321 322 L308 354 Q242 367 172 337Z",
-        rect: [146, 171, 210, 195], start: .26, color: cacao },
-      { name: "index finger", d: "M163 228 Q151 207 167 176 Q179 154 196 154 Q216 156 219 174 Q214 188 202 192 Q192 198 189 220 Q190 236 163 228Z",
-        rect: [151, 151, 70, 85], start: .43, color: cacao },
-      { name: "ring finger", d: "M259 224 Q246 213 252 190 Q261 162 278 158 Q299 157 308 181 Q316 204 304 222 Q283 233 259 224Z",
-        rect: [246, 156, 67, 78], start: .45, color: umber },
-      { name: "little finger", d: "M303 225 Q295 211 306 190 Q319 173 334 181 Q352 190 355 209 Q357 226 343 235 Q321 241 303 225Z",
-        rect: [295, 171, 63, 72], start: .48, color: cacao },
-      { name: "thumb", d: "M158 274 Q148 265 145 249 Q130 221 143 205 Q151 195 163 204 Q176 214 182 237 Q187 244 205 243 L237 233 Q256 227 270 239 Q279 252 267 264 Q246 279 206 291 Q171 304 158 274Z",
-        rect: [132, 199, 144, 105], start: .52, color: umber },
+  function hand() {
+    const pieces = [];
+    const caramel = ["#51251c", "#723e2f", "#9f5e47", "#bb7d60", "#dda285", "#edb596"];
+    const handTint = (u, v) => tone(auburn, .19 + .56 * Math.sin(Math.PI * v) + .14 * (1 - u));
+    const litTint = (u, v) => tone(caramel, .23 + .58 * Math.sin(Math.PI * v) + .12 * u);
+    const wrist = strap(curve([234, 377], [237, 354], [233, 304], [247, 284]),
+      (u) => mix(54, 68, u));
+    const finger = strap(curve([242, 238], [245, 177], [259, 100], [254, 39]),
+      (u) => 14 + 11 * (1 - u) + 4 * Math.sin(u * tau * 2) -
+        10 * smooth((u - .89) / .11), (u, v) => Math.sin(Math.PI * v) * 3);
+    const nail = strap(curve([254, 62], [258, 59], [258, 46], [254, 39]),
+      (u) => 1 + 10 * Math.sin(Math.PI * u) ** .58);
+    const creaseTint = (u, v) => {
+      const crease = Math.abs(u - .47) < .045 || Math.abs(u - .68) < .043;
+      return handTint(u, v * (crease ? .68 : 1));
+    };
+    const left = curve([178, 192], [133, 232], [155, 307], [183, 343]);
+    const right = curve([324, 187], [361, 223], [343, 307], [298, 347]);
+    const palm = (u, v) => {
+      const p = blend(left(v), right(v), u);
+      return point(p.x, p.y - 9 * Math.sin(Math.PI * u) * Math.sin(Math.PI * v));
+    };
+    const palmShade = (u, v) => tone(auburn, .24 + .57 * Math.sin(Math.PI * u) + .10 * Math.sin(v * Math.PI * 4));
+    pieces.push(piece([mark(wrist, 30, handTint, joke, 3)], .16, .4, point(235, 354)));
+    pieces.push(piece([mark(finger, 14, creaseTint, joke, 5)], .28, .43, point(241, 229)));
+    pieces.push(piece([mark(nail, 6, litTint, joke)], .46, .24, point(254, 52)));
+    pieces.push(piece([mark(palm, 37, palmShade, joke, 3)], .27, .40, point(243, 261)));
+
+    const knuckles = [
+      { p: [[177, 229], [163, 214], [172, 172], [192, 160]], w: [22, 24], f: .35 },
+      { p: [[272, 239], [278, 217], [269, 187], [284, 170]], w: [24, 23], f: .41 },
+      { p: [[312, 256], [324, 234], [322, 208], [333, 195]], w: [25, 21], f: .45 },
+      { p: [[161, 237], [164, 291], [205, 267], [256, 247]], w: [22, 23], f: .51 }
     ];
-    const pieces = parts.map(({ d, rect, start, color, name }) => {
-      const [x, y, w, h] = rect;
-      const image = sprite(rect, (ctx) => {
-        stencil(ctx, d, rect, color, quip, { rotate: name === "middle finger" ? -.16 : .12, size: 6.8 });
-        if (name === "middle finger") {
-          const nail = "M241 61 Q238 52 242 41 Q246 30 256 30 Q268 30 271 41 L269 60 Q256 65 241 61Z";
-          stencil(ctx, nail, [238, 29, 35, 38], ["#805345", "#aa7e71", "#c49a8a", "#ffe2bd"], quip, { size: 3.4 });
-          shape(ctx, "M235 105 Q252 101 272 109 M235 112 Q250 109 270 115 M232 147 Q247 143 271 151",
-            null, "#eab8948c", 1);
-        }
-        if (name === "palm") {
-          shape(ctx, "M169 306 Q198 319 242 314 Q279 316 310 295 M196 323 Q245 345 297 324",
-            null, "#552c24ad", 2);
-          const inscription = "#ffdfba";
-          ctx.save();
-          ctx.translate(207, 297);
-          ctx.rotate(-.15);
-          textGrid(ctx, quip, 0, 0, 114, 9.5, 1, ["", "", "", inscription], 8, true);
-          ctx.restore();
-        }
-      });
-      return { image, start, span: .34, cx: x + w / 2, cy: y + h * .67 };
-    });
-    return { pieces, landmarks: [{ x: 260, y: 292, radius: 58, angle: -.15 }] };
-  }
-
-  function glints(ctx, isSecond, progress) {
-    const rng = random(isSecond ? 819 : 411);
-    ctx.save();
-    for (let i = 0; i < 23; i++) {
-      const angle = rng() * tau;
-      const rx = 129 + rng() * 77;
-      const ry = 54 + rng() * 59;
-      const size = .85 + rng() * 4;
-      const x = 240 + Math.cos(angle) * rx;
-      const y = mix(270, 188, progress) + Math.sin(angle) * ry;
-      ctx.globalAlpha = .28 + rng() * .43;
-      ctx.fillStyle = i % 3 ? "#ffe0a6" : "#f1c7d8";
-      ctx.beginPath();
-      ctx.moveTo(x, y - size);
-      ctx.quadraticCurveTo(x + .2, y - .5, x + size, y);
-      ctx.quadraticCurveTo(x + .2, y + .5, x, y + size);
-      ctx.quadraticCurveTo(x - .2, y + .5, x - size, y);
-      ctx.quadraticCurveTo(x - .2, y - .5, x, y - size);
-      ctx.fill();
+    for (const { p, w, f } of knuckles) {
+      const contour = strap(curve(...p), (u) => mix(...w, u) * (1 - .86 * smooth((u - .79) / .21)));
+      pieces.push(piece([mark(contour, 13, litTint, joke, 2)], f, .31, point(...p[0])));
     }
-    ctx.restore();
+    const v = .73;
+    const location = palm(.53, v);
+    return { pieces, landmarks: [{ x: location.x, y: location.y, surface: palm, v, breadth: .072, text: card.joke }] };
   }
 
-  function wordStream(isSecond, landmarks) {
-    const rng = random(isSecond ? 286 : 191);
-    const source = isSecond ? quip : love;
-    const colors = isSecond ? ["#f5c3a0", "#a77860", "#f5e6b6"] : ["#ffd1ab", "#e2869a", "#d0e1a1", "#fff6d8"];
-    return Array.from({ length: isSecond ? 140 : 310 }, (_, i) => {
-      const target = landmarks[i % landmarks.length];
-      const angle = rng() * tau;
-      const radius = 25 + rng() * 100;
+  function stream(isSecond, model) {
+    const rng = random(isSecond ? 184 : 942);
+    return Array.from({ length: isSecond ? 170 : 300 }, (_, i) => {
+      const part = model.pieces[i % model.pieces.length];
+      const patch = part.patches[i % part.patches.length];
+      const target = patch.surface(.12 + rng() * .76, .16 + rng() * .68);
+      const font = mix(2.2, 5.6, rng());
+      const start = Math.max(.03, part.start + mix(-.09, .12, rng()));
+      const color = isSecond
+        ? tone(auburn, .45 + rng() * .55)
+        : tone([sepals, ivory, scarlet][i % 3], .58 + rng() * .42);
       return {
-        word: source[i % source.length],
-        x: target.x + Math.cos(angle) * (isSecond ? 38 : 21) * rng(),
-        y: target.y + Math.sin(angle) * (isSecond ? 126 : 32) * rng(),
-        start: .10 + rng() * .44,
-        duration: .19 + rng() * .24,
-        angle,
-        radius,
-        size: 2.5 + rng() * 4.7,
-        color: colors[i % colors.length]
+        target, font, start, color, span: mix(.16, .35, rng()), angle: rng() * tau,
+        radius: 31 + rng() * 105, phrase: isSecond ? card.joke : love[i % love.length]
       };
     });
   }
 
-  function drawWords(ctx, stream, progress) {
+  function flyingWords(ctx, stream, progress, origin) {
     ctx.save();
-    ctx.textBaseline = "middle";
     ctx.textAlign = "center";
-    for (const p of stream) {
-      const frac = (progress - p.start) / p.duration;
-      if (frac <= 0 || frac >= 1) continue;
-      const t = ease(frac);
-      const swirl = Math.sin(frac * Math.PI) * p.radius;
-      const x = mix(235, p.x, t) + Math.cos(p.angle + frac * 5) * swirl;
-      const y = mix(272, p.y, t) + Math.sin(p.angle + frac * 5) * swirl * .63;
-      ctx.font = `600 ${p.size}px Georgia, serif`;
-      ctx.globalAlpha = Math.sin(Math.PI * frac) * .90;
-      ctx.fillStyle = p.color;
-      ctx.fillText(p.word, x, y, 115);
+    ctx.textBaseline = "middle";
+    for (const word of stream) {
+      const t = (progress - word.start) / word.span;
+      if (t <= 0 || t >= 1) continue;
+      const travel = ease(t);
+      const spread = Math.sin(Math.PI * t) * word.radius;
+      const a = word.angle + t * 5;
+      const x = mix(origin.x, word.target.x, travel) + spread * Math.cos(a);
+      const y = mix(origin.y, word.target.y, travel) + spread * Math.sin(a) * .58;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(Math.sin(a) * .42 * (1 - travel));
+      ctx.font = `700 ${word.font}px Georgia, serif`;
+      ctx.fillStyle = word.color;
+      ctx.globalAlpha = .84 * Math.sin(Math.PI * t) ** .69;
+      ctx.fillText(word.phrase, 0, 0, 105);
+      ctx.restore();
     }
     ctx.restore();
   }
 
   function scene(isSecond) {
-    const base = sprite([71, 205, 333, 193], (ctx) => putBox(ctx, isSecond, false));
-    const top = sprite([68, 156, 337, 165], (ctx) => putBox(ctx, isSecond, true));
-    let reveal;
-    let words;
+    const box = cube(isSecond);
+    const crop = { x: 10, y: 2, w: 459, h: 417 };
+    let model;
+    let particles;
     let detail;
     function prepare() {
-      if (reveal) return;
-      reveal = isSecond ? makeHand() : makeBouquet();
-      words = wordStream(isSecond, reveal.landmarks);
+      if (model) return;
+      model = isSecond ? hand() : bouquet();
+      particles = stream(isSecond, model);
     }
-    function drawDetails(ctx, progress) {
-      for (const { image, start, span, cx, cy } of reveal.pieces) {
-        const t = (progress - start) / span;
-        if (t <= 0) continue;
-        if (t >= 1) {
-          drawSprite(ctx, image);
-          continue;
-        }
-        const travel = ease(t);
-        const s = mix(.2, 1, travel);
+    function draw(ctx, progress) {
+      const lidLift = ease(progress / .27);
+      const settle = smooth((progress - .18) / .53);
+      const boxScale = mix(1, .34, settle);
+      const baseY = mix(394, 415, settle);
+      const mouth = point(240 + (box.mouth.x - 240) * boxScale, baseY + (box.mouth.y - 394) * boxScale);
+      const drawBoxPart = (part) => {
         ctx.save();
-        ctx.globalAlpha = smooth(t * 1.45);
-        ctx.translate(mix(235, cx, travel), mix(286, cy, travel));
-        ctx.rotate((1 - travel) * (cx < 235 ? -.31 : .31));
-        ctx.scale(s, s);
-        ctx.translate(-cx, -cy);
-        drawSprite(ctx, image);
+        ctx.translate(240, baseY);
+        ctx.scale(boxScale, boxScale);
+        ctx.translate(-240, -394);
+        renderPiece(ctx, part);
         ctx.restore();
-      }
-    }
-    function draw(ctx, p) {
-      const open = ease(p / .24);
-      const recede = smooth((p - .28) / .43);
-      glints(ctx, isSecond, recede);
-      const shadow = ctx.createRadialGradient(241, 385, 5, 241, 385, 120);
-      shadow.addColorStop(0, "#0c040bb8");
-      shadow.addColorStop(1, "#0c040b00");
-      ctx.save();
-      ctx.translate(241, 385);
-      ctx.scale(1, .16);
-      ctx.translate(-241, -385);
-      ctx.fillStyle = shadow;
-      ctx.fillRect(112, 260, 258, 255);
-      ctx.restore();
-
-      if (p > 0) {
+      };
+      if (progress > 0) {
         prepare();
-        drawDetails(ctx, p);
-        drawWords(ctx, words, p);
+        drawBoxPart(box.inside);
+        if (settle > .84) drawBoxPart(box.base);
+        for (const part of model.pieces) {
+          const t = (progress - part.start) / part.span;
+          if (t <= 0) continue;
+          if (t >= 1) {
+            renderPiece(ctx, part);
+          } else {
+            const rise = ease(t);
+            ctx.save();
+            ctx.globalAlpha = smooth(t * 1.6);
+            ctx.translate(mix(mouth.x, part.pivot.x, rise), mix(mouth.y, part.pivot.y, rise));
+            ctx.rotate((1 - rise) * (part.pivot.x < 240 ? -.37 : .34));
+            ctx.scale(mix(.12, 1, rise), mix(.16, 1, rise));
+            ctx.translate(-part.pivot.x, -part.pivot.y);
+            renderPiece(ctx, part);
+            ctx.restore();
+          }
+        }
+        flyingWords(ctx, particles, progress, mouth);
       }
-      ctx.save();
-      const size = mix(1, .46, recede);
-      ctx.translate(mix(241, 247, recede), 392);
-      ctx.scale(size, size);
-      ctx.translate(-241, -392);
-      ctx.globalAlpha = 1 - .62 * recede;
-      drawSprite(ctx, base);
-      ctx.restore();
+      if (settle <= .84) drawBoxPart(box.base);
 
-      if (open < 1) {
+      if (lidLift < 1) {
         ctx.save();
-        ctx.translate(238 - 95 * open, 250 - 135 * open);
-        ctx.rotate(-.64 * open);
-        ctx.translate(-238, -250);
-        ctx.globalAlpha = 1 - open * open;
-        drawSprite(ctx, top);
+        ctx.translate(box.mouth.x + 114 * lidLift, box.mouth.y - 138 * lidLift);
+        ctx.rotate(.70 * lidLift);
+        ctx.globalAlpha = 1 - lidLift ** 2;
+        ctx.translate(-box.mouth.x, -box.mouth.y);
+        renderPiece(ctx, box.lid);
         ctx.restore();
       }
     }
-    function closeup(ctx) {
+    function closeup(ctx, index, zoom) {
       prepare();
-      detail ??= sprite([36, 10, 409, 378], (surface) => drawDetails(surface, 1), 4);
-      drawSprite(ctx, detail);
+      detail ??= renderPieces(model.pieces, crop, 4.3);
+      ctx.drawImage(detail, crop.x, crop.y, crop.w, crop.h);
+      if (zoom < 1.85) return;
+      const { surface, v, breadth, text } = model.landmarks[index];
+      wordInk.line(ctx, surface, v, breadth, text, isSecond ? "#ffe4c7" : "#ffd491", .025, .975);
     }
-    return { draw, closeup, prepare, get landmarks() { return reveal.landmarks; } };
+    return { draw, closeup, prepare, get landmarks() { return model.landmarks; } };
   }
+
   return { width, height, clamp, ease, scene, random };
 })();
