@@ -119,10 +119,12 @@
         finish();
         return;
       }
-      frame = requestAnimationFrame((start) => {
+      frame = requestAnimationFrame(() => {
         art.prepare();
         const duration = index === 0 ? 6500 : 4700;
+        let start;
         const tick = (now) => {
+          start ??= now;
           progress = artwork.clamp((now - start) / duration);
           if (progress === 1) {
             finish();
