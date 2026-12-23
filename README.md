@@ -4,7 +4,8 @@ An interactive Christmas card with two animated gifts and slow snowfall. The
 illustrations project transparent lettering onto the geometry of the presents,
 flowers, wrapping, and hand. The bouquet has red spider lilies and white lilies
 in green wrapping. Its close-up starts in English and lets visitors explore
-150 languages by dragging, pinching, or using the language menu.
+150 languages by dragging, pinching, or using the language menu. With WebGL,
+the gift boxes, bouquet, and hand can be turned to inspect their 3D geometry.
 
 ## Run locally
 

@@ -12,6 +12,8 @@
   const next = dialog.querySelector(".next-language");
   const zoomOut = dialog.querySelector(".zoom-out");
   const zoomIn = dialog.querySelector(".zoom-in");
+  const orbitButton = dialog.querySelector(".orbit-button");
+  const readingPane = dialog.querySelector(".reading");
   const languageControls = dialog.querySelector(".language-controls");
   const inspectorContinue = dialog.querySelector(".inspector-continue");
   const scenes = [...document.querySelectorAll(".gift-scene")];
@@ -19,9 +21,12 @@
   const scrollLink = document.querySelector(".continue");
   const renderer = [];
   const pointers = new Map();
-  const view = { x: 0, y: 0, scale: 1, base: 1, width: 0, height: 0, index: 0 };
+  const view = { x: 0, y: 0, scale: 1, base: 1, width: 0, height: 0, index: 0, yaw: 0, pitch: 0, roll: 0, along: null };
   let activeScene = null;
   let activeTrigger = null;
+  let activeBox = false;
+  let orbiting = false;
+  let emphasis = true;
   let cameraFrame = null;
   let detailRatio = 1;
 
@@ -37,6 +42,42 @@
     return { width, height, ratio };
   }
 
+  function crystal(seed) {
+    const rng = artwork.random(seed);
+    const tile = document.createElement("canvas");
+    tile.width = tile.height = 96;
+    const ctx = tile.getContext("2d");
+    ctx.translate(48, 48);
+    ctx.lineCap = "round";
+    const reaches = [17, 25, 33].map((start) => [start + rng() * 2, 6 + rng() * 5]);
+    for (let arm = 0; arm < 6; arm++) {
+      ctx.rotate(Math.PI / 3);
+      ctx.strokeStyle = "#b9d5ea";
+      ctx.lineWidth = 2.1;
+      ctx.beginPath();
+      ctx.moveTo(0, -3);
+      ctx.lineTo(0, -43);
+      for (const [at, span] of reaches) {
+        ctx.moveTo(-span, -at - span * .75);
+        ctx.lineTo(0, -at);
+        ctx.lineTo(span, -at - span * .75);
+        ctx.moveTo(-span * .75, -at - span * .56);
+        ctx.lineTo(-span * .94, -at - span * 1.22);
+        ctx.moveTo(span * .75, -at - span * .56);
+        ctx.lineTo(span * .94, -at - span * 1.22);
+      }
+      ctx.stroke();
+      ctx.strokeStyle = "#f3fcff";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(0, -10);
+      ctx.lineTo(0, -40);
+      ctx.stroke();
+    }
+    return tile.toDataURL();
+  }
+
+  const snowShapes = [19, 33, 77, 121].map(crystal);
   function snow(scene, i) {
     const layer = scene.querySelector(".scene-snow");
     const rng = artwork.random(i + 307);
@@ -46,10 +87,11 @@
       const drift = document.createElement("i");
       const duration = 21 + rng() * 27;
       const start = rng();
-      flake.textContent = n % 3 ? "❄︎" : "❅";
+      const size = n % 7 === 0 ? 13 + rng() * 12 : 4 + rng() * 8;
+      flake.style.backgroundImage = `url(${snowShapes[n % snowShapes.length]})`;
+      flake.style.width = flake.style.height = `${size}px`;
       flake.style.left = `${rng() * 100}%`;
       flake.style.setProperty("--snow-top", `${start * 100}%`);
-      flake.style.fontSize = `${5 + rng() * 10}px`;
       flake.style.opacity = .2 + rng() * .47;
       flake.style.setProperty("--fall", `${duration}s`);
       flake.style.setProperty("--fall-delay", `${-start * duration}s`);
@@ -78,6 +120,8 @@
     const animationStatus = section.querySelector(".assembly-status");
     const revealed = section.querySelector(".revealed");
     const inspect = section.querySelector(".inspect-gift");
+    const inspectBox = section.querySelector(".inspect-box");
+    inspectBox.hidden = !volume.available();
     const art = artwork.scene(index === 1);
     let progress = 0;
     let frame = null;
@@ -147,6 +191,7 @@
     openButton.addEventListener("click", open);
     hit.addEventListener("click", open);
     inspect.addEventListener("click", () => inspectArtwork(index, inspect));
+    inspectBox.addEventListener("click", () => inspectArtwork(index, inspectBox, true));
     const record = { art, resize, reset, openButton };
     renderer.push(record);
     resize();
@@ -157,16 +202,56 @@
     return renderer[activeScene].art.landmarks[view.index];
   }
 
+  function trackAngle() {
+    if (orbiting || !emphasis || !volume.available()) return 0;
+    const { surface, u = .55, v } = currentLandmark();
+    const position = view.along ?? u;
+    const a = volume.rotate(surface(artwork.clamp(position - .095), v), view);
+    const b = volume.rotate(surface(artwork.clamp(position + .095), v), view);
+    const angle = -Math.atan2(b.y - a.y, b.x - a.x);
+    return angle - Math.PI * Math.round((angle - view.roll) / Math.PI);
+  }
+
   function paintCloseup() {
-    if (activeScene === null) return;
+    if (activeScene === null || !view.width) return;
     const ctx = detailContext;
     ctx.setTransform(detailRatio, 0, 0, detailRatio, 0, 0);
     ctx.clearRect(0, 0, view.width, view.height);
+    const { art } = renderer[activeScene];
+    const drawn = volume.draw(ctx, activeBox ? art.box : art.object, view, Math.min(detailRatio, 1.5));
+
+    if (!drawn) {
+      ctx.save();
+      ctx.translate(view.width / 2, view.height / 2);
+      ctx.scale(view.scale, view.scale);
+      ctx.translate(-view.x, -view.y);
+      art.closeup(ctx, view.index, view.scale / view.base);
+      ctx.restore();
+    }
+
+    if (orbiting || !emphasis || view.scale < view.base * 2.65) return;
+    const { surface, u = .55, v, text } = currentLandmark();
+    const p = drawn ? volume.screen(surface(u, v), view) : { x: view.width / 2, y: view.height / 2 };
+    if (p.x < -view.width * .1 || p.x > view.width * 1.1 || p.y < 0 || p.y > view.height) return;
+
+    const from = surface(u - .29, v);
+    const to = surface(u + .29, v);
+    const direction = volume.screen(from, view).x <= volume.screen(to, view).x ? 1 : -1;
+    const samples = Array.from({ length: 11 }, (_, i) => {
+      const q = surface(u + direction * (i / 10 - .5) * .58, v);
+      return drawn ? volume.screen(q, view) : { y: p.y };
+    });
+    const length = Math.min(view.width * .855, Math.max(145, view.scale * 79));
+    const line = (t, row) => {
+      const i = Math.min(9, Math.floor(t * 10));
+      const mix = t * 10 - i;
+      const bend = (samples[i].y * (1 - mix) + samples[i + 1].y * mix - p.y) * .28;
+      return { x: p.x + (t - .5) * length, y: p.y + artwork.clamp(bend, -22, 22) + (row - .5) * 22 };
+    };
     ctx.save();
-    ctx.translate(view.width / 2, view.height / 2);
-    ctx.scale(view.scale, view.scale);
-    ctx.translate(-view.x, -view.y);
-    renderer[activeScene].art.closeup(ctx, view.index, view.scale / view.base);
+    ctx.shadowColor = "#000";
+    ctx.shadowBlur = 5;
+    wordInk.line(ctx, line, .5, 1, text, "#fff1cd", .01, .99);
     ctx.restore();
   }
 
@@ -185,22 +270,24 @@
     zoomIn.disabled = view.scale >= view.base * 13 - .01;
   }
 
-  function moveView(target, animate) {
+  function moveView(target, animate, duration = 620) {
     cancelAnimationFrame(cameraFrame);
     if (reducedMotion.matches || !animate) {
       Object.assign(view, target);
+      view.roll = trackAngle();
       updateZoomButtons();
       paintCloseup();
       return;
     }
-    const { x, y, scale } = view;
+    const startView = { ...view };
     const start = performance.now();
     const draw = (time) => {
-      const progress = artwork.clamp((time - start) / 320);
+      const progress = artwork.clamp((time - start) / duration);
       const ease = artwork.ease(progress);
-      view.x = x + (target.x - x) * ease;
-      view.y = y + (target.y - y) * ease;
-      view.scale = scale + (target.scale - scale) * ease;
+      for (const [key, value] of Object.entries(target)) {
+        view[key] = startView[key] + (value - startView[key]) * ease;
+      }
+      view.roll = startView.roll * (1 - ease) + trackAngle() * ease;
       updateZoomButtons();
       paintCloseup();
       if (progress < 1) cameraFrame = requestAnimationFrame(draw);
@@ -208,25 +295,60 @@
     cameraFrame = requestAnimationFrame(draw);
   }
 
-  function focusLanguage(index, animate = true) {
+  function focusLanguage(index, animate = true, duration = 620) {
     setReading((index + card.languages.length) % card.languages.length);
-    const { x, y } = currentLandmark();
-    moveView({ x, y, scale: Math.max(view.scale, view.base * 5.3) }, animate);
+    orbiting = false;
+    emphasis = true;
+    view.along = null;
+    updateMode();
+    const { surface, u = .55, v } = currentLandmark();
+    const yaw = 0, pitch = 0;
+    const { x, y } = volume.rotate(surface(u, v), { yaw, pitch });
+    moveView({ x, y, yaw, pitch, scale: view.base * 4.75 }, animate, duration);
   }
 
   function nearestLanguage(x, y) {
-    if (activeScene !== 0) return;
+    if (activeScene !== 0 || activeBox || orbiting) return;
     const landmarks = renderer[0].art.landmarks;
     let nearest = 0;
     let range = Infinity;
     for (let i = 0; i < landmarks.length; i++) {
-      const distance = (landmarks[i].x - x) ** 2 + (landmarks[i].y - y) ** 2;
+      const mark = landmarks[i];
+      const p = volume.rotate(mark, view);
+      const distance = (p.x - x) ** 2 + (p.y - y) ** 2;
       if (distance < range) {
         nearest = i;
         range = distance;
       }
     }
-    if (range < 34 ** 2) setReading(nearest);
+    emphasis = range < 28 ** 2;
+    if (emphasis) {
+      setReading(nearest);
+      const { surface, v } = currentLandmark();
+      let best = Infinity;
+      for (let i = 1; i < 12; i++) {
+        const u = i / 12;
+        const p = volume.rotate(surface(u, v), view);
+        const distance = (p.x - x) ** 2 + (p.y - y) ** 2;
+        if (distance < best) {
+          best = distance;
+          view.along = u;
+        }
+      }
+    }
+  }
+
+  function updateMode() {
+    orbitButton.hidden = !volume.available() || activeBox;
+    orbitButton.setAttribute("aria-pressed", String(orbiting));
+    orbitButton.textContent = orbiting ? "Read words" : "Rotate in 3D";
+    dialog.querySelector("#zoom-help").textContent = orbiting
+      ? "Drag to turn. Pinch to zoom."
+      : "Drag to follow the words. Pinch to zoom.";
+  }
+
+  function overview(animate) {
+    moveView({ x: 240, y: activeBox ? 253 : 210, scale: view.base * 1.03 }, animate);
   }
 
   function resizeDetail() {
@@ -242,18 +364,21 @@
     paintCloseup();
   }
 
-  function inspectArtwork(index, trigger) {
+  function inspectArtwork(index, trigger, box = false) {
     activeScene = index;
     activeTrigger = trigger;
+    activeBox = box;
+    orbiting = box;
+    emphasis = !box;
     dialog.dataset.kind = index === 0 ? "flowers" : "hand";
     dialog.querySelector("#inspect-category").textContent = index === 0 ? "Your bouquet" : "Your second gift";
-    dialog.querySelector("#zoom-help").textContent = index === 0
-      ? "Pinch to zoom. Drag across the petals, leaves, and stems."
-      : "Pinch to zoom and drag to read the words in the hand.";
+    if (box) dialog.querySelector("#inspect-category").textContent = "Your gift box";
+    updateMode();
+    readingPane.hidden = box;
     languageControls.hidden = index === 1;
-    inspectorContinue.textContent = index === 0 ? "Continue to your second gift" : "Back to your gift";
+    inspectorContinue.textContent = index === 0 && !box ? "Continue to your second gift" : "Back to your gift";
     message.textContent = "";
-    if (index === 0) {
+    if (index === 0 && !box) {
       setReading(0);
       second.hidden = false;
       scrollLink.hidden = false;
@@ -274,9 +399,17 @@
       dialog.setAttribute("aria-modal", "true");
     }
     dialog.querySelector(".close-inspector").focus({ preventScroll: true });
+    Object.assign(view, { yaw: 0, pitch: 0, roll: 0, x: 240, y: box ? 253 : 210 });
     resizeDetail();
-    const { x, y } = currentLandmark();
-    moveView({ x, y, scale: view.base * (index === 0 ? 5.3 : 3.4) }, false);
+    overview(false);
+    if (box) return;
+    if (index === 0) {
+      focusLanguage(0, true, 1080);
+    } else {
+      const { surface, u, v } = currentLandmark();
+      const { x, y } = surface(u, v);
+      moveView({ x, y, scale: view.base * 4.2 }, true, 930);
+    }
   }
 
   function cleanUpInspector() {
@@ -299,19 +432,34 @@
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   }
 
+  function unroll(x, y) {
+    const c = Math.cos(view.roll), s = Math.sin(view.roll);
+    return { x: x * c + y * s, y: y * c - x * s };
+  }
+
   function inspectAt(x, y, scale, keepPoint = false) {
     const oldScale = view.scale;
     const newScale = artwork.clamp(scale, view.base, view.base * 13);
     if (keepPoint) {
-      view.x += (x - view.width / 2) * (1 / oldScale - 1 / newScale);
-      view.y += (y - view.height / 2) * (1 / oldScale - 1 / newScale);
+      const offset = unroll(x - view.width / 2, y - view.height / 2);
+      view.x += offset.x * (1 / oldScale - 1 / newScale);
+      view.y += offset.y * (1 / oldScale - 1 / newScale);
     }
     view.scale = newScale;
-    view.x = artwork.clamp(view.x, 48, 428);
-    view.y = artwork.clamp(view.y, 18, 366);
+    view.x = artwork.clamp(view.x, 32, 448);
+    view.y = artwork.clamp(view.y, 6, 401);
     nearestLanguage(view.x, view.y);
+    if (!orbiting && !reducedMotion.matches) {
+      const target = trackAngle();
+      cancelAnimationFrame(cameraFrame);
+      function align() {
+        view.roll += (target - view.roll) * .21;
+        paintCloseup();
+        if (Math.abs(target - view.roll) > .012) cameraFrame = requestAnimationFrame(align);
+      }
+      cameraFrame = requestAnimationFrame(align);
+    } else paintCloseup();
     updateZoomButtons();
-    paintCloseup();
   }
 
   function gesture() {
@@ -342,21 +490,28 @@
     Object.assign(pointer, positionInCanvas(event));
     const after = gesture();
     const scale = before.span > 1 ? view.scale * after.span / before.span : view.scale;
-    view.x -= (after.x - before.x) / view.scale;
-    view.y -= (after.y - before.y) / view.scale;
+    if (orbiting && pointers.size === 1) {
+      view.yaw += (after.x - before.x) * .012;
+      view.pitch = artwork.clamp(view.pitch + (after.y - before.y) * .011, -1.42, 1.42);
+    } else {
+      const delta = unroll(after.x - before.x, after.y - before.y);
+      view.x -= delta.x / view.scale;
+      view.y -= delta.y / view.scale;
+    }
     inspectAt(after.x, after.y, scale, true);
   });
 
   function releasePointer(event) {
     const pointer = pointers.get(event.pointerId);
     pointers.delete(event.pointerId);
-    if (!pointer || pointer.multiple || event.type !== "pointerup") return;
+    if (!pointer || pointer.multiple || orbiting || event.type !== "pointerup") return;
     const end = positionInCanvas(event);
     if (Math.hypot(end.x - pointer.origin.x, end.y - pointer.origin.y) > 6) return;
-    const x = view.x + (end.x - view.width / 2) / view.scale;
-    const y = view.y + (end.y - view.height / 2) / view.scale;
+    const delta = unroll(end.x - view.width / 2, end.y - view.height / 2);
+    const x = view.x + delta.x / view.scale;
+    const y = view.y + delta.y / view.scale;
     nearestLanguage(x, y);
-    if (activeScene === 0) focusLanguage(view.index);
+    if (activeScene === 0 && emphasis) focusLanguage(view.index);
   }
 
   ["pointerup", "pointercancel", "lostpointercapture"].forEach((event) =>
@@ -376,6 +531,20 @@
     cancelAnimationFrame(cameraFrame);
     inspectAt(view.width / 2, view.height / 2, view.scale * 1.4);
   });
+  orbitButton.addEventListener("click", () => {
+    orbiting = !orbiting;
+    emphasis = !orbiting;
+    updateMode();
+    if (orbiting) {
+      moveView({ x: 240, y: 210, yaw: view.yaw + .46, pitch: .12, scale: view.base * 1.04 }, true);
+    } else if (activeScene === 0) {
+      focusLanguage(view.index);
+    } else {
+      const { surface, u, v } = currentLandmark();
+      const { x, y } = surface(u, v);
+      moveView({ x, y, yaw: 0, pitch: 0, scale: view.base * 4.2 }, true);
+    }
+  });
   previous.addEventListener("click", () => focusLanguage(view.index - 1));
   next.addEventListener("click", () => focusLanguage(view.index + 1));
   selector.addEventListener("change", () => focusLanguage(Number(selector.value)));
@@ -394,6 +563,13 @@
   });
   dialog.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !dialog.close) closeInspector();
+    if (orbiting && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
+      event.preventDefault();
+      view.yaw += event.key === "ArrowLeft" ? -.27 : event.key === "ArrowRight" ? .27 : 0;
+      view.pitch = artwork.clamp(view.pitch + (event.key === "ArrowUp" ? .18 : event.key === "ArrowDown" ? -.18 : 0), -1.42, 1.42);
+      paintCloseup();
+      return;
+    }
     if (activeScene !== 0 || event.target === selector) return;
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
@@ -401,7 +577,7 @@
     }
   });
   inspectorContinue.addEventListener("click", () => {
-    const first = activeScene === 0;
+    const first = activeScene === 0 && !activeBox;
     closeInspector();
     if (first) advanceToSecond();
   });

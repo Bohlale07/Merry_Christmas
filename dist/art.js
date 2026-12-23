@@ -52,11 +52,12 @@ const artwork = (() => {
     };
   }
 
-  function between(a, b, fold = 0) {
+  function between(a, b, fold = 0, depth = 0) {
     return (u, v) => {
       const p = blend(a(u), b(u), v);
       p.y += fold * Math.sin(Math.PI * v) * Math.sin(Math.PI * u);
       p.x += fold * .28 * Math.sin(tau * v) * Math.sin(Math.PI * u);
+      p.z += depth * (1 - u * .85) + fold * .8 * Math.sin(Math.PI * v);
       return p;
     };
   }
@@ -259,11 +260,37 @@ const artwork = (() => {
       ...bow(knot.x, knot.y - 6, second ? 54 : 61, second ? 32 : 37, trim, 38, 22)
     ]);
     const mouth = project(0, 0, seam);
-    return { base, lid, inside, mouth };
+    const gift = [];
+    const room = (x, y, z) => point(240 + x * Math.cos(yaw) - y * Math.sin(yaw),
+      281 + (x * Math.sin(yaw) + y * Math.cos(yaw)) * Math.sin(pitch) - (z - half) * Math.cos(pitch),
+      (x * Math.sin(yaw) + y * Math.cos(yaw)) * Math.cos(pitch) + (z - half) * Math.sin(pitch));
+    for (let side = 0; side < 6; side++) {
+      for (let segment = 0; segment < 3; segment++) {
+        const face = (u, v) => {
+          const along = mix(breaks[segment], breaks[segment + 1], u) * half / cap;
+          const across = mix(-half, half, v);
+          if (side < 2) return room(along, side ? -half : half, across + half);
+          if (side < 4) return room(side === 2 ? half : -half, along, across + half);
+          return room(along, across, side === 4 ? full : 0);
+        };
+        const tint = (u, v) => tone(segment === 1 || (side === 4 && v > .40 && v < .60) ? trim : paper,
+          v > (side < 4 ? .89 : .97) && v < .91 ? .25 : .69 + .15*v);
+        gift.push(mark(face, 34, tint, words(side * 37 + segment * 14), segment === 1 ? 1 : 3, 1.42));
+      }
+    }
+    const topCenter = room(0, 0, full);
+    for (const strip of bow(topCenter.x, topCenter.y - 6, 56, 34, trim, 31, 23)) {
+      const surface = strip.surface;
+      gift.push({ ...strip, surface: (u, v) => {
+        const p = surface(u, v);
+        return point(p.x, p.y, topCenter.z + 24 * Math.sin(u * tau) + (v - .5) * 32);
+      } });
+    }
+    return { base, lid, inside, mouth, orbit: { patches: gift, solid: true } };
   }
 
   // A local tilted flower plane supplies both projected geometry and depth.
-  function flowerPlane(x, y, bearing, tilt, roll) {
+  function flowerPlane(x, y, bearing, tilt, roll, depth = 0) {
     const cos = Math.cos(bearing);
     const sin = Math.sin(bearing);
     return (a, b, z) => {
@@ -271,7 +298,7 @@ const artwork = (() => {
       const run = a * Math.sin(roll) + b * Math.cos(roll);
       const reach = run * Math.cos(tilt) - z * Math.sin(tilt);
       return point(x + side * cos - reach * sin, y + side * sin + reach * cos,
-        run * Math.sin(tilt) + z * Math.cos(tilt));
+        depth + run * Math.sin(tilt) + z * Math.cos(tilt));
     };
   }
 
@@ -332,7 +359,8 @@ const artwork = (() => {
 
     const paper = ["#153528", "#296048", "#448362", "#64a878", "#90c88c", "#b7d5a7"];
     function fold(a, b, crease, light, offset) {
-      return plantInk(between(curve(...a), curve(...b), crease), 21,
+      const depth = Math.min(a[0][1], b[0][1]) < 156 ? -57 : 54;
+      return plantInk(between(curve(...a), curve(...b), crease, depth), 21,
         (u, v) => tone(paper, light + .32 * Math.sin(Math.PI * v) - .18 * u + .29 * (1 - smooth(v * 6))),
         words(offset), 3, 1.18, .45, tone(paper, light + .26));
     }
@@ -397,7 +425,10 @@ const artwork = (() => {
       const center = curve(a, b, c, d);
       const leaf = strap(center, (u) => .5 + width * Math.sin(Math.PI * u) ** 1.16,
         (u, v) => 8 * Math.sin(Math.PI * u) * (Math.abs(v * 2 - 1) - .24 * Math.sin(v * tau)));
-      const surface = (u, v) => leaf(clamp(u + .18 * (v - .5) * Math.sin(Math.PI * u)), v);
+      const surface = (u, v) => {
+        const p = leaf(clamp(u + .18 * (v - .5) * Math.sin(Math.PI * u)), v);
+        return point(p.x, p.y, Math.sin(Math.PI * u) * (i % 2 ? 28 : -21) + (v - .5) * width);
+      };
       const shade = (u, v) => tone(stemColors, .44 + .26 * Math.sin(v * Math.PI) + .23 * u - .18 * Math.cos(v * tau));
       return [
         plantInk(surface, i < 2 ? 10 : 7, shade, words(i * 17 + 8), i < 2 ? 2 : 1, 1.15, i < 2 ? .86 : .64, "#659e80"),
@@ -430,7 +461,8 @@ const artwork = (() => {
 
     function bloom(flower, index, spider) {
       const { x, y, radius, bearing, tilt, roll, turn, delay } = flower;
-      const plane = flowerPlane(x, y, bearing, tilt, roll);
+      const depth = spider ? [8, -16, 4, 33, -14, 20][index] : [37, -32, -24, 10, 43][index];
+      const plane = flowerPlane(x, y, bearing, tilt, roll, depth);
       const center = point(x, y);
       const petals = [];
       const rows = spider ? 7 : 17;
@@ -462,7 +494,7 @@ const artwork = (() => {
             const v = (4.5 + 2 * row) / rows;
             const location = surface(.56, v);
             landmarks[first + row] = {
-              x: location.x, y: location.y, surface, v, breadth: spacing / rows, text: love[first + row], weight: patch.weight
+              ...location, surface, u: .56, v, breadth: spacing / rows, text: love[first + row], weight: patch.weight
             };
           }
         }
@@ -490,45 +522,83 @@ const artwork = (() => {
 
   function hand() {
     const pieces = [];
-    const caramel = ["#51251c", "#723e2f", "#9f5e47", "#bb7d60", "#dda285", "#edb596"];
-    const handTint = (u, v) => tone(auburn, .19 + .56 * Math.sin(Math.PI * v) + .14 * (1 - u));
-    const litTint = (u, v) => tone(caramel, .23 + .58 * Math.sin(Math.PI * v) + .12 * u);
-    const wrist = strap(curve([234, 377], [237, 354], [233, 304], [247, 284]),
-      (u) => mix(54, 68, u));
-    const finger = strap(curve([242, 238], [245, 177], [259, 100], [254, 39]),
-      (u) => 14 + 11 * (1 - u) + 4 * Math.sin(u * tau * 2) -
-        10 * smooth((u - .89) / .11), (u, v) => Math.sin(Math.PI * v) * 3);
-    const nail = strap(curve([254, 62], [258, 59], [258, 46], [254, 39]),
-      (u) => 1 + 10 * Math.sin(Math.PI * u) ** .58);
-    const creaseTint = (u, v) => {
-      const crease = Math.abs(u - .47) < .045 || Math.abs(u - .68) < .043;
-      return handTint(u, v * (crease ? .68 : 1));
-    };
-    const left = curve([178, 192], [133, 232], [155, 307], [183, 343]);
-    const right = curve([324, 187], [361, 223], [343, 307], [298, 347]);
-    const palm = (u, v) => {
-      const p = blend(left(v), right(v), u);
-      return point(p.x, p.y - 9 * Math.sin(Math.PI * u) * Math.sin(Math.PI * v));
-    };
-    const palmShade = (u, v) => tone(auburn, .24 + .57 * Math.sin(Math.PI * u) + .10 * Math.sin(v * Math.PI * 4));
-    pieces.push(piece([mark(wrist, 30, handTint, joke, 3)], .16, .4, point(235, 354)));
-    pieces.push(piece([mark(finger, 14, creaseTint, joke, 5)], .28, .43, point(241, 229)));
-    pieces.push(piece([mark(nail, 6, litTint, joke)], .46, .24, point(254, 52)));
-    pieces.push(piece([mark(palm, 37, palmShade, joke, 3)], .27, .40, point(243, 261)));
-
-    const knuckles = [
-      { p: [[177, 229], [163, 214], [172, 172], [192, 160]], w: [22, 24], f: .35 },
-      { p: [[272, 239], [278, 217], [269, 187], [284, 170]], w: [24, 23], f: .41 },
-      { p: [[312, 256], [324, 234], [322, 208], [333, 195]], w: [25, 21], f: .45 },
-      { p: [[161, 237], [164, 291], [205, 267], [256, 247]], w: [22, 23], f: .51 }
-    ];
-    for (const { p, w, f } of knuckles) {
-      const contour = strap(curve(...p), (u) => mix(...w, u) * (1 - .86 * smooth((u - .79) / .21)));
-      pieces.push(piece([mark(contour, 13, litTint, joke, 2)], f, .31, point(...p[0])));
+    const skin = ["#49251b", "#713b2b", "#935338", "#b87551", "#d2956b", "#e4ae87"];
+    const nailColors = ["#784836", "#a46c57", "#be8a71", "#d6a58d"];
+    const joints = (u) => Math.exp(-((u - .47) ** 2) / .00038) + Math.exp(-((u - .72) ** 2) / .00046);
+    function tube(path, radius, thickness = 1) {
+      return (u, v) => {
+        const p = path(u);
+        const a = path(clamp(u - .002));
+        const b = path(clamp(u + .002));
+        const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+        const planar = Math.hypot(dx, dy) || 1;
+        const length = Math.hypot(dx, dy, dz) || 1;
+        const extent = radius(u);
+        const sideways = extent * Math.sin(v * tau) / planar;
+        const around = extent * thickness * Math.cos(v * tau) / length;
+        return point(p.x - dy * sideways - dz * dx / planar * around,
+          p.y + dx * sideways - dz * dy / planar * around,
+          p.z + planar * around);
+      };
     }
-    const v = .73;
-    const location = palm(.53, v);
-    return { pieces, landmarks: [{ x: location.x, y: location.y, surface: palm, v, breadth: .072, text: card.joke }] };
+    function form(surface, tint, rows, columns, start, pivot) {
+      const patches = [0, .25, .5, .75].map((shift) => ({
+        ...mark((u, v) => surface(u, shift + v * .25), rows, (u, v) => tint(u, shift + v * .25), joke, columns, 1.32),
+        vSteps: 9
+      }));
+      pieces.push(piece(patches, start, .38, pivot));
+    }
+    const palm = (u, v) => {
+      const flare = smooth((u - .15) / .61);
+      const taper = smooth((u - .84) / .16);
+      const across = Math.sin(v * tau);
+      const depth = Math.cos(v * tau);
+      return point(237 + 5 * u + across * (47 + 37 * flare - 14 * taper),
+        390 - 191 * u + across * (5 + 16 * u ** 4) - Math.sin(Math.PI * u) * Math.abs(depth) * 5,
+        depth * (27 + 12 * flare - 16 * taper) + 7 * Math.sin(u * Math.PI));
+    };
+    const palmLight = (u, v) => {
+      const back = Math.cos(tau * v);
+      const tendon = Math.cos(v * tau * 8 + 2 * u) * .075 * Math.sin(Math.PI * u);
+      const crease = back < 0 && (Math.abs(u - .65 - .11 * Math.sin(v * tau)) < .025 ||
+        Math.abs(u - .82 + .08 * Math.sin(v * tau)) < .026);
+      return tone(skin, .64 + .18 * back + tendon - (crease ? .23 : 0));
+    };
+    form(palm, palmLight, 23, 4, .14, point(240, 338));
+    const caps = [0, 1].map((end) => {
+      const center = point(237 + 5 * end, 390 - 191 * end);
+      return mark((u, v) => blend(center, palm(end, v), u),
+        18, (u) => tone(skin, .37 + u * .36), joke, 1, 1.36);
+    });
+    pieces.push(piece(caps, .20, .32, point(240, 338)));
+
+    const middle = tube(curve([239, 224, 9], [247, 192, 24], [253, 87, 11], [252, 55, 9]),
+      (u) => (18.7 - 4.8 * u + .9 * Math.sin(u * tau * 2)) * Math.sqrt(Math.max(0, 1 - smooth((u - .92) / .08))), .81);
+    const fingerLight = (u, v) => tone(skin, .71 + .19 * Math.cos(tau * v) - .24 * joints(u));
+    form(middle, fingerLight, 17, 4, .27, point(240, 217));
+
+    const folded = [
+      { path: [[192, 237, 14], [155, 157, 25], [181, 169, -38], [203, 237, -45]], radius: 23, delay: .38 },
+      { path: [[283, 240, 11], [294, 164, 33], [297, 180, -43], [272, 242, -50]], radius: 21, delay: .42 },
+      { path: [[317, 257, 4], [340, 198, 23], [337, 210, -39], [307, 259, -42]], radius: 18, delay: .46 },
+      { path: [[166, 288, -9], [121, 228, -4], [151, 190, -42], [211, 226, -57]], radius: 21, delay: .49 }
+    ];
+    for (const { path, radius, delay } of folded) {
+      const joint = tube(curve(...path), (u) => (radius - 5 * u) *
+        Math.sqrt(Math.max(0, 1 - smooth((u - .79) / .21))), .86);
+      form(joint, fingerLight, 12, 3, delay, point(...path[0]));
+    }
+
+    const nail = (u, v) => {
+      const inset = .12 * Math.cos(Math.PI * u * 2);
+      const p = middle(.79 + u * .165, (v - .5) * (.25 - inset));
+      return point(p.x, p.y, p.z + 1.35);
+    };
+    pieces.push(piece([mark(nail, 8, (u, v) => tone(nailColors, .48 + .38 * Math.sin(Math.PI * v)), joke)],
+      .48, .26, point(252, 73)));
+    const v = .075;
+    const p = palm(.54, v);
+    return { pieces, landmarks: [{ ...p, surface: palm, u: .54, v, breadth: .08, text: card.joke }] };
   }
 
   function stream(isSecond, model) {
@@ -579,12 +649,20 @@ const artwork = (() => {
     let model;
     let particles;
     let detail;
+    let object;
     function prepare() {
       if (model) return;
       model = isSecond ? hand() : bouquet();
       particles = stream(isSecond, model);
+      object = {
+        patches: model.pieces.flatMap(({ patches, start, span, pivot }) =>
+          patches.map(patch => ({ ...patch, phase: [start, span, pivot.x, pivot.y] }))),
+        solid: isSecond
+      };
     }
     function draw(ctx, progress) {
+      const overview = { x: 240, y: 210, width, height, scale: 1, yaw: 0, pitch: 0, roll: 0 };
+      if (progress === 0 && volume.draw(ctx, box.orbit, overview, 1.55)) return;
       const lidLift = ease(progress / .27);
       const settle = smooth((progress - .18) / .53);
       const boxScale = mix(1, .34, settle);
@@ -602,7 +680,8 @@ const artwork = (() => {
         prepare();
         drawBoxPart(box.inside);
         if (settle > .84) drawBoxPart(box.base);
-        for (const part of model.pieces) {
+        const painted = progress > .14 && volume.draw(ctx, object, overview, progress === 1 ? 1.65 : 1.12, progress, mouth);
+        for (const part of painted ? [] : model.pieces) {
           const t = (progress - part.start) / part.span;
           if (t <= 0) continue;
           if (t >= 1) {
@@ -641,7 +720,7 @@ const artwork = (() => {
       const { surface, v, breadth, text, weight } = model.landmarks[index];
       wordInk.line(ctx, surface, v, breadth, text, isSecond ? "#ffe4c7" : "#ffd491", .025, .975, undefined, weight);
     }
-    return { draw, closeup, prepare, get landmarks() { return model.landmarks; } };
+    return { draw, closeup, prepare, box: box.orbit, get object() { prepare(); return object; }, get landmarks() { prepare(); return model.landmarks; } };
   }
 
   return { width, height, clamp, ease, scene, random };

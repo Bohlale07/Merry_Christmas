@@ -10,11 +10,12 @@
   <meta property="og:description" content="Two gifts to unwrap. Open your Christmas card.">
   <title>A Christmas Delivery</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%23290b15'/%3E%3Cpath fill='%23edc888' d='m20 4 3 13 13 3-13 3-3 13-3-13-13-3 13-3z'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./style.css">
-  <script defer src="./card.js"></script>
-  <script defer src="./ink.js"></script>
-  <script defer src="./art.js"></script>
-  <script defer src="./app.js"></script>
+  <link rel="stylesheet" href="./style.css?v=6">
+  <script defer src="./card.js?v=6"></script>
+  <script defer src="./ink.js?v=6"></script>
+  <script defer src="./art.js?v=6"></script>
+  <script defer src="./volume.js?v=6"></script>
+  <script defer src="./app.js?v=6"></script>
 </head>
 <body>
   <main>
@@ -36,6 +37,7 @@
             <span class="button-icon gift-icon" aria-hidden="true"></span> Unwrap your gift
           </button>
           <p class="helper">Tap the box to open it</p>
+          <button class="text-button inspect-box" type="button" hidden>Rotate the box</button>
         </div>
         <p class="helper assembly-status" role="status" hidden>Your bouquet is coming to life…</p>
         <div class="revealed" hidden>
@@ -65,6 +67,7 @@
             <span class="button-icon gift-icon" aria-hidden="true"></span> Unwrap the surprise
           </button>
           <p class="helper">Tap the box to open it</p>
+          <button class="text-button inspect-box" type="button" hidden>Rotate the box</button>
         </div>
         <p class="helper assembly-status" role="status" hidden>Your surprise is taking shape…</p>
         <div class="revealed" hidden>
@@ -93,6 +96,7 @@
       <div class="inspect-art">
         <canvas width="480" height="420" aria-hidden="true"></canvas>
         <div class="zoom-controls">
+          <button class="text-button orbit-button" type="button" aria-pressed="false" hidden>Rotate in 3D</button>
           <button class="icon-button zoom-out" aria-label="Zoom out" type="button">−</button>
           <button class="icon-button zoom-in" aria-label="Zoom in" type="button">+</button>
         </div>

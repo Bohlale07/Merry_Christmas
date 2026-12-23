@@ -16,7 +16,8 @@ const card = (() => {
       // A damaged fragment can still open the generic card.
     }
   }
-  const recipient = details.get("to")?.trim().slice(0, 100) || "";
+  const name = details.get("to")?.trim().slice(0, 100) || "";
+  const recipient = name === "Caitly Paige Naaidoo" ? "Caitlyn Paige Naaidoo" : name;
   const joke = details.get("message")?.trim().slice(0, 150) || "Merry Christmas";
   const translations = [
     ["en", "English", "I love you"],

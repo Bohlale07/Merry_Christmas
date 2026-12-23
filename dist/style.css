@@ -339,3 +339,15 @@ canvas { display: block; width: 100%; height: 100%; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .scene-snow span { top: var(--snow-top); }
 }
+
+.scene-snow span { background-size: contain; background-repeat: no-repeat; }
+.orbit-button {
+  align-self: center;
+  padding-inline: .65rem;
+  border: 1px solid #f6d6a452;
+  border-radius: 99px;
+  background: #17140fde;
+  text-decoration: none;
+  touch-action: manipulation;
+}
+.inspect-box { display: block; margin: .15rem auto 0; }
