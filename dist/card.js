@@ -3,6 +3,19 @@
 const card = (() => {
   // Personal details can travel in the URL fragment, which stays in the browser.
   const details = new URLSearchParams(location.hash.slice(1));
+  const packed = details.get("card");
+  if (packed && packed.length < 2000) {
+    try {
+      const bytes = Uint8Array.from(atob(packed.replace(/-/g, "+").replace(/_/g, "/")),
+        (character) => character.charCodeAt(0));
+      const decoded = new URLSearchParams(new TextDecoder().decode(bytes));
+      for (const key of ["to", "message"]) {
+        if (decoded.has(key)) details.set(key, decoded.get(key));
+      }
+    } catch {
+      // A damaged fragment can still open the generic card.
+    }
+  }
   const recipient = details.get("to")?.trim().slice(0, 100) || "";
   const joke = details.get("message")?.trim().slice(0, 150) || "Merry Christmas";
   const translations = [

@@ -291,8 +291,7 @@
     dialog.querySelector(".close-inspector").focus({ preventScroll: true });
     resizeDetail();
     const { x, y } = currentLandmark();
-    moveView({ x: 240, y: 194, scale: view.base }, false);
-    moveView({ x, y, scale: view.base * (index === 0 ? 5.3 : 3.4) }, true);
+    moveView({ x, y, scale: view.base * (index === 0 ? 5.3 : 3.4) }, false);
   }
 
   function cleanUpInspector() {

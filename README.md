@@ -15,7 +15,9 @@ installation or build. For an HTTP preview, run `python -m http.server 3000
 
 Use a URL fragment such as `#to=Your%20Name&message=Your%20message`. The
 recipient and the second gift's message stay in the URL fragment and are read
-in the visitor's browser. Keep the complete fragment when sharing the card.
+in the visitor's browser. To keep the message out of sight in the link text,
+use `#card=` followed by the same parameters encoded as base64url. Keep the
+complete fragment when sharing the card.
 
 Deploy `dist/` as the site root on an HTTPS static host. All fonts and scripts
 used by the card ship with the project.
