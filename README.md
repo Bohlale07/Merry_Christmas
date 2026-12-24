@@ -6,6 +6,9 @@ flowers, wrapping, and hand. The bouquet has red spider lilies and white lilies
 in green wrapping. Its close-up starts in English and lets visitors explore
 150 languages by dragging, pinching, or using the language menu. With WebGL,
 the gift boxes, bouquet, and hand can be turned to inspect their 3D geometry.
+The wide view averages the densely packed letter strokes, and the close-up
+resolves individual words. The hand mesh is prebuilt. To regenerate it, run
+`python scripts/sculpt-hand.py` with NumPy, SciPy and scikit-image installed.
 
 ## Run locally
 

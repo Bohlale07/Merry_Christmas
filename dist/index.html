@@ -10,14 +10,18 @@
   <meta property="og:description" content="Two gifts to unwrap. Open your Christmas card.">
   <title>A Christmas Delivery</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%23290b15'/%3E%3Cpath fill='%23edc888' d='m20 4 3 13 13 3-13 3-3 13-3-13-13-3 13-3z'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./style.css?v=6">
-  <script defer src="./card.js?v=6"></script>
-  <script defer src="./ink.js?v=6"></script>
-  <script defer src="./art.js?v=6"></script>
-  <script defer src="./volume.js?v=6"></script>
-  <script defer src="./app.js?v=6"></script>
+  <link rel="stylesheet" href="./style.css?v=7">
+  <script defer src="./card.js?v=7"></script>
+  <script defer src="./ink.js?v=7"></script>
+  <script defer src="./art.js?v=7"></script>
+  <script defer src="./volume.js?v=7"></script>
+  <script defer src="./app.js?v=7"></script>
 </head>
 <body>
+  <nav class="gift-nav" aria-label="Gifts" hidden>
+    <a href="#first-gift" aria-current="location">First gift</a>
+    <a href="#second-gift">Second gift</a>
+  </nav>
   <main>
     <section class="gift-scene gift-scene--rose" id="first-gift" aria-labelledby="card-title">
       <div class="scene-frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -36,7 +40,6 @@
           <button class="gold-button open-gift" type="button">
             <span class="button-icon gift-icon" aria-hidden="true"></span> Unwrap your gift
           </button>
-          <p class="helper">Tap the box to open it</p>
           <button class="text-button inspect-box" type="button" hidden>Rotate the box</button>
         </div>
         <p class="helper assembly-status" role="status" hidden>Your bouquet is coming to life…</p>
@@ -45,7 +48,7 @@
             <span class="button-icon zoom-icon" aria-hidden="true"></span> Zoom into the petals
           </button>
           <p class="helper">A love note in 150 languages</p>
-          <a class="continue" href="#second-gift" hidden>Scroll for your second gift <span aria-hidden="true">⌄</span></a>
+          <a class="continue" href="#second-gift" hidden>Continue to your second gift</a>
         </div>
       </div>
     </section>
@@ -66,7 +69,6 @@
           <button class="gold-button open-gift" type="button">
             <span class="button-icon gift-icon" aria-hidden="true"></span> Unwrap the surprise
           </button>
-          <p class="helper">Tap the box to open it</p>
           <button class="text-button inspect-box" type="button" hidden>Rotate the box</button>
         </div>
         <p class="helper assembly-status" role="status" hidden>Your surprise is taking shape…</p>

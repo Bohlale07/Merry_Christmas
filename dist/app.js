@@ -19,6 +19,8 @@
   const scenes = [...document.querySelectorAll(".gift-scene")];
   const second = scenes[1];
   const scrollLink = document.querySelector(".continue");
+  const navigation = document.querySelector(".gift-nav");
+  const navLinks = [...navigation.querySelectorAll("a")];
   const renderer = [];
   const pointers = new Map();
   const view = { x: 0, y: 0, scale: 1, base: 1, width: 0, height: 0, index: 0, yaw: 0, pitch: 0, roll: 0, along: null };
@@ -29,6 +31,18 @@
   let emphasis = true;
   let cameraFrame = null;
   let detailRatio = 1;
+  let sculptReady;
+
+  function loadSculpt() {
+    if (!volume.available()) return Promise.resolve();
+    sculptReady ??= new Promise((done) => {
+      const script = document.createElement("script");
+      script.src = "./hand-shape.js?v=7";
+      script.onload = script.onerror = () => done();
+      document.head.append(script);
+    });
+    return sculptReady;
+  }
 
   document.querySelector("[data-recipient]").textContent = card.recipient || "you";
   card.languages.forEach(({ language }, index) => selector.add(new Option(language, String(index))));
@@ -103,13 +117,38 @@
     layer.append(fragment);
   }
 
-  function advanceToSecond() {
+  function unlockSecond() {
+    if (!second.hidden) return;
     second.hidden = false;
     scrollLink.hidden = false;
+    navigation.hidden = false;
+    document.body.classList.add("gifts-unlocked");
     renderer[1].resize();
+  }
+
+  function advanceToSecond() {
+    unlockSecond();
     second.scrollIntoView({ behavior: reducedMotion.matches ? "auto" : "smooth" });
     renderer[1].openButton.focus({ preventScroll: true });
   }
+
+  navLinks.forEach((link, index) => link.addEventListener("click", (event) => {
+    event.preventDefault();
+    scenes[index].scrollIntoView({ behavior: reducedMotion.matches ? "auto" : "smooth" });
+  }));
+  const chapterVisibility = new IntersectionObserver(() => {
+    const middle = innerHeight / 2;
+    const current = scenes.find(scene => {
+      const box = scene.getBoundingClientRect();
+      return !scene.hidden && box.top <= middle && box.bottom > middle;
+    });
+    if (!current) return;
+    navLinks.forEach(link => {
+      if (link.hash === "#" + current.id) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+    });
+  }, { threshold: [0, .25, .5, .75, 1] });
+  scenes.forEach(scene => chapterVisibility.observe(scene));
 
   scenes.forEach((section, index) => {
     const canvas = section.querySelector("canvas");
@@ -126,6 +165,7 @@
     let progress = 0;
     let frame = null;
     let metrics;
+    let opening;
     snow(section, index);
 
     function render() {
@@ -145,6 +185,7 @@
     function reset() {
       cancelAnimationFrame(frame);
       frame = null;
+      opening = null;
       progress = 0;
       section.dataset.state = "closed";
       revealed.hidden = animationStatus.hidden = true;
@@ -158,14 +199,18 @@
       animationStatus.hidden = true;
       revealed.hidden = false;
       render();
+      if (index === 0) loadSculpt();
       if (document.activeElement === document.body) inspect.focus({ preventScroll: true });
     }
 
-    function open() {
+    async function open() {
       if (section.dataset.state !== "closed") return;
       section.dataset.state = "opening";
       unopened.hidden = hit.hidden = true;
       animationStatus.hidden = false;
+      const attempt = opening = {};
+      if (index === 1) await loadSculpt();
+      if (attempt !== opening) return;
       if (reducedMotion.matches) {
         finish();
         return;
@@ -380,9 +425,7 @@
     message.textContent = "";
     if (index === 0 && !box) {
       setReading(0);
-      second.hidden = false;
-      scrollLink.hidden = false;
-      renderer[1].resize();
+      unlockSecond();
     } else {
       view.index = 0;
       languageLabel.textContent = "English";
@@ -590,6 +633,8 @@
     renderer.forEach(({ reset }) => reset());
     scrollLink.hidden = true;
     second.hidden = true;
+    navigation.hidden = true;
+    document.body.classList.remove("gifts-unlocked");
     window.scrollTo({ top: 0, behavior: reducedMotion.matches ? "auto" : "smooth" });
     renderer[0].openButton.focus({ preventScroll: true });
   });

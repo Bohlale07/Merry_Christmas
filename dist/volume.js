@@ -41,13 +41,15 @@ const volume = (() => {
       attribute vec3 normal;
       attribute vec2 uv;
       attribute vec4 phase;
+      attribute vec3 pigment;
       uniform vec3 rotation;
       uniform vec2 center;
       uniform vec2 viewport;
       uniform float zoom;
       uniform vec3 motion;
       varying vec2 letters;
-      varying float light;
+      varying vec3 normalAtPixel;
+      varying vec3 tint;
       varying float reveal;
       vec3 orbit(vec3 p) {
         float c = cos(rotation.x), s = sin(rotation.x);
@@ -69,22 +71,38 @@ const volume = (() => {
         float c = cos(rotation.z), s = sin(rotation.z);
         vec2 r = vec2(p.x*c-p.y*s,p.x*s+p.y*c);
         gl_Position = vec4(r.x*2./viewport.x,-r.y*2./viewport.y,-q.z/625.,1.);
-        vec3 n = orbit(normal);
-        light = .53 + .47*abs(dot(n,normalize(vec3(-.39,-.51,.78))));
+        normalAtPixel = orbit(normal);
+        tint = pigment;
         letters = uv;
       }`);
     const fragment = shader(gl.FRAGMENT_SHADER, `
       precision mediump float;
       varying vec2 letters;
-      varying float light;
+      varying vec3 normalAtPixel;
+      varying vec3 tint;
       varying float reveal;
       uniform sampler2D ink;
       uniform bool depthOnly;
+      uniform bool sculpt;
+      uniform float distanceInk;
       void main() {
         if (depthOnly) { if (reveal < .5) discard; gl_FragColor=vec4(0.); return; }
-        vec4 glyph = texture2D(ink,letters);
-        if (glyph.a * reveal < .025) discard;
-        gl_FragColor=vec4(glyph.rgb*light,glyph.a)*reveal;
+        // The wide shot averages the same letterforms over the pixel footprint.
+        // Close in, the individual strokes resolve as the sampling bias falls.
+        vec4 glyph = texture2D(ink,letters,2.65*distanceInk);
+        float coverage = mix(glyph.a, 1. - pow(1. - glyph.a, 15.), distanceInk);
+        if (coverage * reveal < .022) discard;
+        vec3 n = normalize(normalAtPixel);
+        if (!sculpt && n.z < 0.) n = -n;
+        vec3 key = normalize(vec3(-.48,-.62,.77));
+        vec3 halfVector = normalize(key + vec3(0.,0.,1.));
+        float diffuse = max(0., dot(n,key));
+        float bounce = max(0., dot(n,normalize(vec3(.7,.3,.5))));
+        float highlight = pow(max(0., dot(n,halfVector)), 23.);
+        float rim = pow(1. - abs(n.z), 3.);
+        vec3 material = tint * glyph.rgb / max(.001, glyph.a);
+        vec3 color = material * (.42 + diffuse*.57 + bounce*.16 + rim*.10) + highlight*.17;
+        gl_FragColor=vec4(color*coverage,coverage)*reveal;
       }`);
     const value = gl.createProgram();
     gl.attachShader(value, vertex);
@@ -95,8 +113,8 @@ const volume = (() => {
     gl.deleteShader(fragment);
     return {
       value,
-      attributes: ["position", "normal", "uv", "phase"].map(name => gl.getAttribLocation(value, name)),
-      uniforms: Object.fromEntries(["rotation", "center", "viewport", "zoom", "depthOnly", "motion"].map(name => [name, gl.getUniformLocation(value, name)]))
+      attributes: ["position", "normal", "uv", "phase", "pigment"].map(name => gl.getAttribLocation(value, name)),
+      uniforms: Object.fromEntries(["rotation", "center", "viewport", "zoom", "depthOnly", "motion", "sculpt", "distanceInk"].map(name => [name, gl.getUniformLocation(value, name)]))
     };
   }
 
@@ -115,12 +133,12 @@ const volume = (() => {
       const w = Math.min(640, columns * 108);
       const h = Math.min(640, rows * 10);
       let buffer = batches.at(-1);
-      if (buffer.x + w + 4 > size) {
+      if (buffer.x + w + 12 > size) {
         buffer.x = 0;
-        buffer.y += buffer.row + 4;
+        buffer.y += buffer.row + 12;
         buffer.row = 0;
       }
-      if (buffer.y + h + 4 > size) {
+      if (buffer.y + h + 12 > size) {
         buffer = section();
         batches.push(buffer);
       }
@@ -150,7 +168,7 @@ const volume = (() => {
         const b = { x: below.x - above.x, y: below.y - above.y, z: below.z - above.z };
         const nx = a.y*b.z - a.z*b.y, ny = a.z*b.x - a.x*b.z, nz = a.x*b.y - a.y*b.x;
         const length = Math.hypot(nx, ny, nz) || 1;
-        return [p.x, p.y, p.z, nx/length, ny/length, nz/length, (x + u*w)/size, (y + v*h)/size, ...phase];
+        return [p.x, p.y, p.z, nx/length, ny/length, nz/length, (x + u*w)/size, (y + v*h)/size, ...phase, 1, 1, 1];
       }
 
       const us = patch.uSteps || 20;
@@ -166,22 +184,58 @@ const volume = (() => {
           buffer.data.push(...a, ...b, ...c, ...b, ...d, ...c);
         }
       }
-      buffer.x += w + 4;
+      buffer.x += w + 12;
       buffer.row = Math.max(buffer.row, h);
     }
-    return batches.map(({ sheet, data }) => {
-      const texture = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sheet);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.generateMipmap(gl.TEXTURE_2D);
-      const buffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
-      return { texture, buffer, count: data.length / 12 };
-    });
+    return batches.map(({ sheet, data }) => upload(sheet, new Float32Array(data)));
+  }
+
+  function upload(sheet, data) {
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sheet);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    const buffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    return { texture, buffer, count: data.length / 15 };
+  }
+
+  function compileSculpt(mesh) {
+    const decode = (key) => Uint8Array.from(atob(mesh[key]), ch => ch.charCodeAt(0)).buffer;
+    const position = new Int16Array(decode("positions"));
+    const normal = new Int8Array(decode("normals"));
+    const color = new Uint8Array(decode("colors"));
+    const index = new Uint16Array(decode("triangles"));
+    const sheet = document.createElement("canvas");
+    sheet.width = 512;
+    sheet.height = 256;
+    const ctx = sheet.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 19px Georgia, serif";
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "center";
+    for (let row = 0; row < 16; row++) {
+      const shift = row % 2 === 0 ? 0 : 64;
+      for (let col = -1; col <= 4; col++) ctx.fillText(card.joke, col * 128 + 64 + shift, 8 + row * 16, 118);
+    }
+    const data = new Float32Array(index.length * 15);
+    let offset = 0;
+    for (let face = 0; face < index.length; face += 3) {
+      const a = index[face] * 3, b = index[face + 1] * 3, c = index[face + 2] * 3;
+      const side = Math.abs(normal[a] + normal[b] + normal[c]) > Math.abs(normal[a+2] + normal[b+2] + normal[c+2]);
+      for (const i of [a, b, c]) {
+        const x = position[i] / 32, y = position[i+1] / 32, z = position[i+2] / 32;
+        data.set([x, y, z, normal[i]/126, normal[i+1]/126, normal[i+2]/126,
+          (side ? z : x) / 106, y / 57, .19 + (387-y)*.00075, .38, 232, 285,
+          color[i]/255, color[i+1]/255, color[i+2]/255], offset);
+        offset += 15;
+      }
+    }
+    return [upload(sheet, data)];
   }
 
   let shader;
@@ -192,7 +246,7 @@ const volume = (() => {
     shader ??= program();
     let batches = models.get(model);
     if (!batches) {
-      batches = compile(model.patches);
+      batches = model.sculpt ? compileSculpt(model.sculpt) : compile(model.patches);
       models.set(model, batches);
     }
 
@@ -214,6 +268,8 @@ const volume = (() => {
     gl.uniform2f(shader.uniforms.center, view.x, view.y);
     gl.uniform2f(shader.uniforms.viewport, view.width, view.height);
     gl.uniform1f(shader.uniforms.zoom, view.scale);
+    gl.uniform1i(shader.uniforms.sculpt, Number(!!model.sculpt));
+    gl.uniform1f(shader.uniforms.distanceInk, 1 - artwork.clamp((view.scale - 1.12) / 2.35));
     gl.uniform3f(shader.uniforms.motion, progress, origin.x, origin.y);
     const drawBatches = () => {
       for (const { texture, buffer, count } of batches) {
@@ -221,12 +277,12 @@ const volume = (() => {
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
         shader.attributes.forEach((attribute, i) => {
           gl.enableVertexAttribArray(attribute);
-          gl.vertexAttribPointer(attribute, [3, 3, 2, 4][i], gl.FLOAT, false, 48, [0, 12, 24, 32][i]);
+          gl.vertexAttribPointer(attribute, [3, 3, 2, 4, 3][i], gl.FLOAT, false, 60, [0, 12, 24, 32, 48][i]);
         });
         gl.drawArrays(gl.TRIANGLES, 0, count);
       }
     };
-    if (model.solid) {
+    if (model.solid || view.scale < 1.4) {
       // Depth only. The color buffer still consists exclusively of glyphs.
       gl.colorMask(false, false, false, false);
       gl.uniform1i(shader.uniforms.depthOnly, 1);
