@@ -209,7 +209,7 @@ const artwork = (() => {
     const seam = 135;
     const full = 152;
     const yaw = second ? .92 : .59;
-    const pitch = .44;
+    const pitch = .365;
     const project = (x, y, z) => {
       const horizontal = x * Math.cos(yaw) - y * Math.sin(yaw);
       const forward = x * Math.sin(yaw) + y * Math.cos(yaw);
@@ -230,8 +230,9 @@ const artwork = (() => {
       [x, minY, z], [x, maxY, z], [x, minY, low], [x, maxY, low]);
     const top = (minX, maxX, minY, maxY, z) => tiling(
       [minX, minY, z], [maxX, minY, z], [minX, maxY, z], [maxX, maxY, z]);
-    const paper = second ? silver : scarlet;
-    const trim = second ? sepals : gold;
+    const paper = second ? ["#091b19","#16332f","#236157","#3ca890","#98d8bf"] :
+      ["#4a0019","#79001f","#a5082c","#d41635","#f22c43"];
+    const trim = second ? ["#53595b","#96a6ad","#b7c6cf","#deeff0","#ffffff"] : gold;
     const color = (pal, shade, slope) => (u, v) => tone(pal, shade + slope * v + .12 * (1 - u));
     const wide = 15;
     const frontFace = (z, low, h, n, shade, offset) => [
@@ -276,6 +277,15 @@ const artwork = (() => {
     ]);
     const mouth = project(0, 0, seam);
     const gift = [];
+    function satin(u,v) {
+      const edge = Math.abs(2*v-1);
+      const sheen = .23*Math.cos(10*u+v*3) + .09*Math.sin(23*u-4*v);
+      return shaded(trim, .67 + sheen + .13*Math.cos(4*v) + (edge>.96 ? .29 : 0));
+    }
+    function parcelTone(u,v,band) {
+      if (band) return satin(v*.41,u);
+      return shaded(paper, .64 + .23*v - .09*u + .055*Math.cos(u*6) - .4*smooth((v-.93)/.07));
+    }
     const room = (x, y, z) => point(240 + x * Math.cos(yaw) - y * Math.sin(yaw),
       281 + (x * Math.sin(yaw) + y * Math.cos(yaw)) * Math.sin(pitch) - (z - half) * Math.cos(pitch),
       (x * Math.sin(yaw) + y * Math.cos(yaw)) * Math.cos(pitch) + (z - half) * Math.sin(pitch));
@@ -288,9 +298,11 @@ const artwork = (() => {
           if (side < 4) return room(side === 2 ? half : -half, along, v * seam);
           return side === 4 ? room(along * cap / half, across * cap / half, full) : room(along, across, 0);
         };
-        const tint = (u, v) => tone(segment === 1 || (side === 4 && v > .40 && v < .60) ? trim : paper,
-          side < 4 && v > .95 ? .49 : .69 + .15*v);
-        gift.push(mark(face, 34, tint, words(side * 37 + segment * 14), segment === 1 ? 1 : 3, 1.42));
+        const tint = (u,v) => parcelTone(u,v,segment===1 || (side===4 && v>=.4 && v<=.6));
+        const skin = mark(face,34,tint,words(side*37+segment*14),segment===1 ? 1 : 3,1.42);
+        skin.vSteps = side===4 ? 48 : 22;
+        skin.cap = side===4;
+        gift.push(skin);
         if (side < 4) {
           const capFace = (u, v) => {
             const along = mix(breaks[segment], breaks[segment + 1], u);
@@ -298,29 +310,40 @@ const artwork = (() => {
             return side < 2 ? room(along, side ? -cap : cap, level)
               : room(side === 2 ? cap : -cap, along, level);
           };
-          gift.push(mark(capFace, 7, (u, v) => shaded(segment === 1 ? trim : paper, .47 + .35 * v),
+          gift.push(mark(capFace, 7, (u, v) => segment===1 ? satin(.48+v*.09,u) : shaded(paper, .53 + .37*v),
             words(79 + side * 14 + segment), segment === 1 ? 1 : 3));
+          gift.at(-1).cap = true;
         }
       }
     }
-    for (const side of [-1, 1]) {
-      const loop = (u, v) => {
-        const sweep = u * tau;
-        const spread = Math.sin(Math.PI * u);
-        const lane = (v - .5) * mix(13, 24, spread);
-        return room(side * (6 + 50 * spread), -3 + 7 * Math.sin(sweep) + lane,
-          full + 7 + spread * (14 + 12 * Math.sin(sweep)) + lane * Math.sin(sweep) * .18);
-      };
-      const tail = (u, v) => room(side * (2 + 57 * u), 4 + 28 * u + (v - .5) * 23,
-        full + 5 + 6 * Math.sin(Math.PI * u) - 3 * u);
-      const satin = (u, v) => tone(trim, .64 + .30 * Math.sin(Math.PI * v) + .10 * Math.cos(u * tau));
-      gift.push(mark(tail, 9, satin, words(27 + side * 14), 2));
-      gift.push(mark(loop, 12, satin, words(54 + side * 9), 3));
+    const ribbon = (surface,seed,count) => {
+      gift.push({...mark(surface,12,satin,words(seed),count),cap:true,uSteps:48,vSteps:14});
+    };
+    for (const side of [-1,1]) {
+      // Each satin loop has a high outward run, a rolled tip and a lower return.
+      for (let i=0;i<3;i++) {
+        const angle = (second ? .31 : -.38) + i*(second ? 1.04 : .78);
+        const run = [62,44,50][i];
+        ribbon((u,v) => {
+          const spread = Math.sin(Math.PI*u);
+          const lane = (v-.5)*(13+spread*17);
+          const along = side*(4+run*spread);
+          const across = lane+side*5*Math.sin(u*tau);
+          const lift = 10 + spread*(16+6*(i===1)+15*Math.cos(u*Math.PI)+lane*.24*side)
+            + 2*Math.sin(v*Math.PI) + 1.5*Math.sin(u*9);
+          return room(along*Math.cos(angle)-across*Math.sin(angle),
+            across*Math.cos(angle)+along*Math.sin(angle),full+lift);
+        },52+side*12+i*30,4);
+      }
+      ribbon((u,v) => {
+        const t = u - smooth((u-.82)/.18)*.12*(1-Math.abs(2*v-1));
+        return room(side*(5+53*t)+(v-.5)*20, 3+t*62-side*(v-.5)*14,
+          full+6+Math.sin(t*10)*3+2*Math.sin(v*Math.PI));
+      },23+side*7,2);
     }
-    gift.push(mark((u, v) => room(12 * Math.cos(u * tau) * Math.sin(v * Math.PI),
-      9 * Math.sin(u * tau) * Math.sin(v * Math.PI), full + 9 + 7 * Math.cos(v * Math.PI)),
-    8, (u, v) => tone(trim, .62 + .30 * Math.sin(v * Math.PI)), words(60), 2));
-    return { base, lid, inside, mouth, orbit: { patches: gift, solid: true } };
+    ribbon((u,v) => room(14*Math.cos(u*tau)*Math.sin(v*Math.PI),
+      11*Math.sin(u*tau)*Math.sin(v*Math.PI),full+15+11*Math.cos(v*Math.PI)),60,2);
+    return { base,lid,inside,mouth,orbit:{patches:gift,solid:true,parcel:true} };
   }
 
   // A local tilted flower plane supplies both projected geometry and depth.
@@ -339,48 +362,53 @@ const artwork = (() => {
   function petal(plane, angle, size, seed, spider) {
     const rng = random(seed);
     const length = size * mix(.89, 1.10, rng());
-    const breadth = size * (spider ? .103 : mix(.235, .302, rng()));
+    const breadth = size * (spider ? .147 : mix(.277, .344, rng()));
     const bend = (rng() - .48) * length * (spider ? .32 : .19);
     return (u, v) => {
       const side = v * 2 - 1;
       const tip = smooth((u - .64) / .36);
       const pulse = Math.sin(Math.PI * clamp(u));
-      const edge = Math.sin(u * tau * (spider ? 3.3 : 1.75) + seed * .33);
-      const profile = spider ? .17 + .79 * pulse : .045 + pulse ** .87 * (.76 + .25 * u);
-      const widthWave = 1 + edge * (spider ? .41 : .105) * Math.abs(side);
+      const edge = Math.sin(u * tau * (spider ? 3.65 : 2.78) + seed * .33);
+      const profile = spider ? .08 + .92 * pulse ** .7 : .034 + pulse ** .72 * (.78 + .36 * u);
+      const widthWave = 1 + edge * (spider ? .29 : .043) * Math.abs(side);
       const lateral = side * breadth * profile * widthWave + bend * u * u;
-      const back = spider ? .23 * tip : .10 * tip;
-      const along = length * (.035 + u - back + side * .07 * u * u);
+      const back = spider ? .32 * tip : .035 * tip;
+      const along = length * (.035 + u - back + side * .055 * pulse);
       const rise = spider
-        ? length * (.27 * Math.sin(Math.PI * u * .89) - .73 * tip + .10 * edge * u)
-        : length * (.34 * Math.sin(Math.PI * u * .73) - .45 * tip + .11 * side * side * pulse +
-          .048 * edge * side - .055 * Math.exp(-side * side * 19) * pulse);
+        ? length * (.42 * Math.sin(Math.PI * u * .93) - .41 * tip + .065 * edge * u)
+        : length * (.44 * Math.sin(Math.PI * u * .69) - .265 * tip + .095 * side * side * pulse +
+          .023 * edge * side * pulse - .028 * Math.exp(-side * side * 38) * pulse + .007 * Math.cos(side*13) * pulse);
       return plane(along * Math.cos(angle) - lateral * Math.sin(angle),
         along * Math.sin(angle) + lateral * Math.cos(angle), rise);
     };
   }
 
   function stamen(plane, angle, length, red, seed) {
-    const factor = red ? 1 : .62;
+    const factor = red ? 1 : .52;
     const x = Math.cos(angle) * length * factor;
     const y = Math.sin(angle) * length * factor;
-    const direction = red ? .39 : .31;
+    const direction = red ? .42 : .14;
     const line = strap(bezier(plane(0, 0, 2), plane(x * .23, y * .27, length * .68),
       plane(x * .60 - y * direction, y * .60 + x * direction, length * (red ? .82 : .66)),
-      plane(x, y, length * (red ? .71 : .65))), (u) => mix(red ? 1.68 : 1.9, red ? .97 : 1.06, u));
+      plane(x, y, length * (red ? .71 : .65))), (u) => mix(red ? 1.21 : 1.7, red ? .79 : 1.08, u));
     const tip = line(1, .5);
     const start = line(.93, .5);
     const a = Math.atan2(tip.y - start.y, tip.x - start.x) + (red ? .32 : .67);
-    const reach = red ? 4.5 : 6.8;
-    const anther = strap(curve(
+    const reach = red ? 5.3 : 7.6;
+    const cap = strap(curve(
       [tip.x - Math.cos(a) * reach, tip.y - Math.sin(a) * reach],
       [tip.x - Math.cos(a) * reach * .35 + 2, tip.y - Math.sin(a) * reach * .25],
       [tip.x + Math.cos(a) * reach * .35 + 2, tip.y + Math.sin(a) * reach * .3],
       [tip.x + Math.cos(a) * reach, tip.y + Math.sin(a) * reach]),
-    (u) => (.36 + .64 * Math.sin(Math.PI * u)) * (red ? 2.03 : 2.85));
+    (u) => (.36 + .64 * Math.sin(Math.PI * u)) * (red ? 1.85 : 2.51));
+    const anther = (u,v) => {
+      const p = cap(u,v);
+      p.z = tip.z+1.6*Math.sin(v*Math.PI) + (u-.5)*2;
+      return p;
+    };
     return [
-      mark(line, 1, (u) => red ? tone(scarlet, .74 + .24 * u) : tone(sepals, .67 + .32 * u), words(seed), red ? 2 : 1, 1),
-      mark(anther, 3, (u, v) => red ? tone(scarlet, .54 + .39 * v) : tone(["#a85235", "#d37740", "#ef9855", "#ffd184"], .31 + .67 * v), words(seed + 42), 1, 1.32)
+      mark(line, 1, (u) => red ? shaded(scarlet, .55 + .24*u) : shaded(ivory, .35 + .55 * u), words(seed), red ? 2 : 1, 1),
+      mark(anther, 3, (u, v) => red ? shaded(scarlet, .25 + .4*v) : shaded(["#42110d", "#84230c", "#b84819", "#f08823"], .11 + .65*v), words(seed + 42), 1, 1.32)
     ];
   }
 
@@ -392,11 +420,11 @@ const artwork = (() => {
       pieces.push(piece(patches, start, span, pivot, { occludes: false }));
     }
 
-    const paper = ["#153528", "#296048", "#448362", "#64a878", "#90c88c", "#b7d5a7"];
+    const paper = ["#021811", "#062c20", "#0c5035", "#19704e", "#459971", "#afdca7"];
     function fold(a, b, crease, light, offset) {
       const depth = Math.min(a[0][1], b[0][1]) < 156 ? -57 : 54;
       return plantInk(between(curve(...a), curve(...b), crease, depth), 21,
-        (u, v) => tone(paper, light + .32 * Math.sin(Math.PI * v) - .18 * u + .29 * (1 - smooth(v * 6))),
+        (u, v) => shaded(paper, light + .32 * Math.sin(Math.PI * v) - .18 * u + .29 * (1 - smooth(v * 6)) + (u<.014 ? .27 : 0)),
         words(offset), 3, 1.18, .45, tone(paper, light + .26));
     }
     const pinch = [237, 327];
@@ -415,19 +443,19 @@ const artwork = (() => {
     add(back, .17, .36);
 
     const lilyHeads = [
-      { x: 218, y: 171, radius: 92, bearing: -.14, tilt: .28, roll: .10, turn: -.50, delay: .48 },
-      { x: 156, y: 80, radius: 60, bearing: .53, tilt: .68, roll: .34, turn: -.16, delay: .41 },
-      { x: 279, y: 81, radius: 44, bearing: -.25, tilt: .72, roll: .28, turn: .34, delay: .45 },
-      { x: 108, y: 151, radius: 43, bearing: .12, tilt: 1.02, roll: .88, turn: -.2, delay: .47 },
-      { x: 298, y: 219, radius: 53, bearing: -.61, tilt: .65, roll: .25, turn: .22, delay: .53 }
+      { x: 205, y: 169, radius: 93, bearing: -.14, tilt: -.38, roll: .10, turn: -.50, delay: .48 },
+      { x: 158, y: 86, radius: 70, bearing: .53, tilt: .35, roll: .34, turn: -.16, delay: .41 },
+      { x: 250, y: 81, radius: 63, bearing: -.25, tilt: .41, roll: .28, turn: .34, delay: .45 },
+      { x: 98, y: 159, radius: 52, bearing: .12, tilt: -.57, roll: .88, turn: -.2, delay: .47 },
+      { x: 298, y: 222, radius: 67, bearing: -.61, tilt: -.38, roll: .25, turn: .22, delay: .53 }
     ];
     const spiders = [
-      { x: 276, y: 80, radius: 41, bearing: -.37, tilt: .87, roll: .22, turn: .29, delay: .39 },
-      { x: 348, y: 107, radius: 47, bearing: -.62, tilt: .74, roll: -.12, turn: .63, delay: .42 },
+      { x: 302, y: 86, radius: 46, bearing: -.37, tilt: .87, roll: .22, turn: .29, delay: .39 },
+      { x: 351, y: 121, radius: 55, bearing: -.62, tilt: .74, roll: -.12, turn: .63, delay: .42 },
       { x: 373, y: 148, radius: 49, bearing: -.42, tilt: .62, roll: .28, turn: .15, delay: .45 },
       { x: 346, y: 176, radius: 56, bearing: .03, tilt: .67, roll: -.47, turn: .45, delay: .49 },
-      { x: 110, y: 105, radius: 37, bearing: -.31, tilt: .78, roll: .22, turn: .33, delay: .42 },
-      { x: 129, y: 200, radius: 39, bearing: .24, tilt: .49, roll: -.14, turn: -.26, delay: .52 }
+      { x: 94, y: 107, radius: 42, bearing: -.31, tilt: .78, roll: .22, turn: .33, delay: .42 },
+      { x: 118, y: 214, radius: 45, bearing: .24, tilt: .49, roll: -.14, turn: -.26, delay: .52 }
     ];
     const leadingStem = curve([237, 352], [227, 300], [231, 232], [218, 173]);
     const stemColors = ["#295d49", "#44806a", "#5a9f80", "#82c2a1", "#b2d2a0"];
@@ -496,7 +524,7 @@ const artwork = (() => {
 
     function bloom(flower, index, spider) {
       const { x, y, radius, bearing, tilt, roll, turn, delay } = flower;
-      const depth = spider ? [8, -16, 4, 33, -14, 20][index] : [37, -32, -24, 10, 43][index];
+      const depth = spider ? [27, 4, 25, 45, 6, 42][index] : [85, 12, -4, 20, 68][index];
       const plane = flowerPlane(x, y, bearing, tilt, roll, depth);
       const center = point(x, y);
       const petals = [];
@@ -508,14 +536,14 @@ const artwork = (() => {
         const first = index * 30 + k * 5;
         const depth = surface(.61, .5).z;
         const speckle = random(seed + 181);
-        const freckles = Array.from({ length: 9 }, () => [mix(.15, .49, speckle()), mix(.14, .86, speckle())]);
-        const whiteTepal = ["#63884a", "#a0a865", "#cabf8e", "#e7dec3", "#fff8ec", "#fffef5"];
+        const freckles = Array.from({ length: 23 }, () => [mix(.16, .51, speckle()), mix(.14, .86, speckle())]);
+        const whiteTepal = ["#638938", "#aac451", "#dde99c", "#fffbd8", "#fffff4", "#ffffff"];
         const shade = (u, v) => {
           const fold = Math.cos((v - .42) * Math.PI);
-          const light = Math.cos(angle - .9) * .15 + (k % 2) * .08;
-          if (spider) return shaded(scarlet, .51 + .26 * fold + light + .13 * u + .14 * Math.cos(u * tau * 2));
-          if (freckles.some(([x, y]) => ((x-u)/.023)**2 + ((y-v)/.057)**2 < 1)) return "#af6962";
-          return shaded(whiteTepal, .24 + .50 * smooth((u - .03)/.47) + .19 * fold + light);
+          const light = Math.cos(angle - .9) * .046 + (k % 2) * .04;
+          if (spider) return shaded(scarlet, .29 + .25 * fold + light + .16 * u + .11 * Math.cos(u * tau * 2));
+          if (freckles.some(([x, y]) => ((x-u)/.009)**2 + ((y-v)/.020)**2 < 1)) return "#822e21";
+          return shaded(whiteTepal, .15 + .64 * smooth((u - .01)/.36) + .12 * fold + light - .10*Math.exp(-((v-.5)**2)/.0006));
         };
         const phrases = (row) => {
           if (spider) return love[(seed + row * 7) % love.length];
@@ -525,15 +553,17 @@ const artwork = (() => {
         const spacing = spider ? 1.45 : 1.36;
         const edge = spider ? null : tone(ivory, .69 + .24 * Math.cos(angle - .3));
         const patch = plantInk(surface, rows, shade, phrases, 1, spacing, index === 0 && !spider ? .94 : .79, edge);
-        patch.uSteps = 30;
-        patch.vSteps = 12;
+        // The five stops on a tepal are rows in its actual UV atlas.
+        if (!spider) patch.reading = { first };
+        patch.uSteps = spider ? 38 : 56;
+        patch.vSteps = spider ? 8 : 26;
         petals.push({ depth, patch });
         if (!spider) {
           for (let row = 0; row < 5; row++) {
-            const v = (4.5 + 2 * row) / rows;
-            const location = surface(.56, v);
+            const v = (2.5 + row*2) / 13;
+            const location = surface(.5, v);
             landmarks[first + row] = {
-              ...location, surface, u: .56, v, breadth: spacing / rows, text: love[first + row], weight: patch.weight
+              ...location, surface, u: .5, v, breadth: spacing / rows, text: love[first + row], weight: patch.weight
             };
           }
         }
@@ -546,16 +576,28 @@ const artwork = (() => {
       const attachments = [];
       for (let k = 0; k < 6; k++) {
         const variation = 1 + .12 * Math.sin((index + 1) * (k + 1));
-        const reach = radius * variation * (spider ? 1.53 : .70);
+        const reach = radius * variation * (spider ? 1.37 : .87);
         attachments.push(...stamen(plane, turn + .23 + tau / 6 * k, reach, spider, index * 15 + k * 7));
       }
-      attachments.push(...stamen(plane, turn + 1.1, radius * (spider ? 1.16 : .77), spider, index + 21));
+      attachments.push(...stamen(plane, turn + 1.1, radius * (spider ? 1.14 : .83), spider, index + 21));
       add(attachments.map((patch) => ({ ...patch, opacity: .86, weight: 500 })), delay + .12, .25, center);
     }
 
     spiders.forEach((flower, i) => bloom(flower, i, true));
     [1, 2, 3, 4, 0].forEach((index) => bloom(lilyHeads[index], index, false));
-    add(bow(239, 331, 36, 20, gold, 14, 61), .64, .30);
+    // Bring the knot and both loops forward of the gathered paper.
+    const tieBow = bow(239, 328, 42, 24, gold, 14, 58);
+    add(tieBow.map(({surface,...patch},i) => ({...patch, surface(u,v) {
+      const p = surface(u,v);
+      const side = i<2 ? -1 : 1;
+      if (i===0 || i===2) {
+        p.x -= side*u*u*21;
+        p.y += side*5*u;
+      }
+      if (i===1 || i===3) p.y += 6*Math.sin(u*tau)*side;
+      p.z = 64 + 12*Math.sin(Math.PI*u) + i*3 + 2*Math.cos(tau*v);
+      return p;
+    }})), .60, .32);
     return { pieces, landmarks };
   }
 
@@ -635,9 +677,13 @@ const artwork = (() => {
     };
     pieces.push(piece([mark(nail, 8, (u, v) => tone(nailColors, .48 + .38 * Math.sin(Math.PI * v)), joke)],
       .48, .26, point(252, 73)));
+    if (volume.available() && typeof handShape !== "undefined") {
+      const surface = (u,v) => point(222 + (u-.5)*40,269 + 2*Math.sin((u-.5)*3.4) + (v-.5)*5,34);
+      return {pieces,sculpt:handShape,landmarks:[{...surface(.5,.5),surface,u:.5,v:.5,text:card.joke}]};
+    }
     const v = .075;
     const p = palm(.54, v);
-    return { pieces, sculpt: typeof handShape === "undefined" ? null : handShape,
+    return { pieces, sculpt: null,
       landmarks: [{ ...p, surface: palm, u: .54, v, breadth: .08, text: card.joke }] };
   }
 
@@ -676,7 +722,7 @@ const artwork = (() => {
       ctx.rotate(Math.sin(a) * .42 * (1 - travel));
       ctx.font = `700 ${word.font}px Georgia, serif`;
       ctx.fillStyle = word.color;
-      ctx.globalAlpha = .84 * Math.sin(Math.PI * t) ** .69;
+      ctx.globalAlpha = .57 * Math.sin(Math.PI * t) ** .69 * (1-smooth((progress-.7)/.21));
       ctx.fillText(word.phrase, 0, 0, 105);
       ctx.restore();
     }
@@ -690,6 +736,18 @@ const artwork = (() => {
     let particles;
     let detail;
     let object;
+    const cached = {};
+    function partImage(part, overview) {
+      if (cached[part]) return cached[part];
+      const layer = document.createElement("canvas");
+      layer.width = width*2;
+      layer.height = height*2;
+      const layerCtx = layer.getContext("2d");
+      layerCtx.scale(2,2);
+      volume.draw(layerCtx,box.orbit,{...overview,y:272,scale:1.43,yaw:0,pitch:0,part},2);
+      cached[part] = layer;
+      return layer;
+    }
     function prepare() {
       if (model) return;
       model = isSecond ? hand() : bouquet();
@@ -702,29 +760,32 @@ const artwork = (() => {
       };
     }
     function draw(ctx, progress) {
-      const overview = { x: 240, y: 210, width, height, scale: 1, yaw: isSecond && progress > 0 ? -.24 : 0,
-        pitch: isSecond && progress > 0 ? -.075 : 0, roll: 0 };
-      if (progress === 0 && volume.draw(ctx, box.orbit, { ...overview, y: 232, scale: 1.16 }, 1.55)) return;
+      const overview = { x: 240, y: 210, width, height, scale: 1, yaw: isSecond && progress > 0 ? -.09 : 0,
+        pitch: isSecond && progress > 0 ? -.04 : 0, roll: 0 };
+      if (progress === 0 && volume.draw(ctx, box.orbit, { ...overview, y: 272, scale: 1.43 }, 2.1)) return;
       const lidLift = ease(progress / .27);
       const settle = smooth((progress - .18) / .53);
       const boxScale = mix(1, .34, settle);
       const baseY = mix(394, 415, settle);
-      const mouth = point(240 + (box.mouth.x - 240) * boxScale, baseY + (box.mouth.y - 394) * boxScale);
+      const three = volume.available();
+      const mouth = three ? point(240,baseY-250*boxScale) :
+        point(240 + (box.mouth.x - 240) * boxScale,baseY + (box.mouth.y - 394)*boxScale);
       const drawBoxPart = (part) => {
-        if (progress >= 1) return;
+        if (progress >= 1 || (three && part === box.inside)) return;
         ctx.save();
         ctx.globalAlpha *= 1 - smooth((progress - .82) / .18);
         ctx.translate(240, baseY);
         ctx.scale(boxScale, boxScale);
         ctx.translate(-240, -394);
-        renderPiece(ctx, part);
+        if (three) ctx.drawImage(partImage("base",overview),0,0,width,height);
+        else renderPiece(ctx,part);
         ctx.restore();
       };
       if (progress > 0) {
         prepare();
         drawBoxPart(box.inside);
-        if (settle > .84) drawBoxPart(box.base);
-        const painted = progress > .14 && volume.draw(ctx, object, overview, progress === 1 ? 1.65 : 1.12, progress, mouth);
+        if (three || settle > .84) drawBoxPart(box.base);
+        const painted = progress > .14 && volume.draw(ctx, object, overview, progress === 1 ? 2.2 : 1.12, progress, mouth);
         for (const part of painted ? [] : model.pieces) {
           const t = (progress - part.start) / part.span;
           if (t <= 0) continue;
@@ -744,15 +805,17 @@ const artwork = (() => {
         }
         flyingWords(ctx, particles, progress, mouth);
       }
-      if (settle <= .84) drawBoxPart(box.base);
+      if (!three && settle <= .84) drawBoxPart(box.base);
 
       if (lidLift < 1) {
         ctx.save();
-        ctx.translate(box.mouth.x + 114 * lidLift, box.mouth.y - 138 * lidLift);
+        const center = three ? point(240,144) : box.mouth;
+        ctx.translate(center.x + 114 * lidLift, center.y - 138 * lidLift);
         ctx.rotate(.70 * lidLift);
         ctx.globalAlpha = 1 - lidLift ** 2;
-        ctx.translate(-box.mouth.x, -box.mouth.y);
-        renderPiece(ctx, box.lid);
+        ctx.translate(-center.x,-center.y);
+        if (three) ctx.drawImage(partImage("lid",overview),0,0,width,height);
+        else renderPiece(ctx,box.lid);
         ctx.restore();
       }
     }

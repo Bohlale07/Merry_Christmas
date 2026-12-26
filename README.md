@@ -26,3 +26,13 @@ complete fragment when sharing the card.
 
 Deploy `dist/` as the site root on an HTTPS static host. All fonts and scripts
 used by the card ship with the project.
+
+## Check the artwork
+
+Run `node scripts/check-art.cjs` to check all 150 language positions and the
+hand's WebGL 1 index budget after regenerating the model. Each white lily has
+six tepals with five selectable text rows per tepal. The camera follows the
+projected angle of the selected row. The renderer uses alpha-only text atlases,
+vertex colours and an offscreen light-depth pass. No image or opaque colour
+layer sits behind the text. The folded gold lily used in navigation is adapted
+from the owner's Butterfly Sanctuary project.

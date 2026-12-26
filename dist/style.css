@@ -488,3 +488,112 @@ body.gifts-unlocked .scene-heading { margin-top: 1.4rem; }
   .zoom-controls { right: .35rem; bottom: .35rem; }
   .orbit-button { padding-inline: .55rem; }
 }
+
+@font-face {
+  font-family: "Barlow Condensed";
+  src: url("./fonts/barlow-condensed-medium-latin.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+.scene-heading .eyebrow {
+  white-space: nowrap;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: .32rem;
+  font-size: .84rem;
+  letter-spacing: .2em;
+}
+.scene-heading .eyebrow::before, .scene-heading .eyebrow::after {
+  content: "";
+  width: 2.6em;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #eab771af);
+}
+.scene-heading .eyebrow::after { transform: scaleX(-1); }
+.scene-heading em {
+  color: #f1ce8c;
+  background: linear-gradient(172deg,#fff3c7 10%,#f4cf92 48%,#cb9049);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  padding: .08em .04em;
+  margin: -.052em -.04em;
+}
+.dedication { font: italic 500 clamp(1.1rem, 3vw, 1.55rem)/1.35 var(--serif); margin-top:.72rem; }
+.stage { margin-block: .25rem 1rem; }
+.scene-hit { inset: 7% 12% 4%; }
+.helper, .zoom-help { font: 500 1.1rem/1.25 var(--label); letter-spacing: .015em; }
+.gold-button { min-height: 52px; font-size: 1rem; }
+.scene-actions .inspect-box::before {
+  content: "↻";
+  margin-right: .4rem;
+  font-size: 1.2em;
+}
+.scene-actions .inspect-box { display: inline-flex; align-items: center; }
+.scene-actions { min-height: 0; }
+.card-footer { margin-top: .4rem; }
+.continue { margin-top: .3rem; }
+.continue::after, .inspector[data-kind="flowers"] .inspector-continue::after {
+  content: "";
+  display: inline-block;
+  width: 1.45rem;
+  height: 1.55rem;
+  background: url("./lily.svg") center/contain no-repeat;
+  vertical-align: middle;
+  margin-left: .34rem;
+}
+.inspector[data-box="true"] .inspector-continue::after { display: none; }
+.scene-heading .eyebrow span {
+  width: 1.35rem;
+  height: 1.5rem;
+  margin: 0 .3rem;
+  color: transparent;
+  background: url("./lily.svg") center/contain no-repeat;
+}
+.scene-heading .eyebrow span:first-child { transform: scaleX(-1); }
+.inspector[data-orbit="true"] .inspect-art {
+  padding-bottom: 62px;
+  height: clamp(16rem, 47dvh, 29rem);
+}
+.inspector[data-orbit="true"] .zoom-controls {
+  right: 50%;
+  transform: translateX(50%);
+  white-space: nowrap;
+}
+@media (max-height:620px) {
+  .inspector[data-orbit="true"] .inspect-art { height: 14.5rem; }
+}
+.scene-actions .unopened { display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem; align-items: center; }
+.scene-actions .inspect-box { margin: 0; }
+@media (max-width:899px) {
+  .gift-scene { justify-content:center; padding-block: max(1.2rem,env(safe-area-inset-top)) max(1.2rem,env(safe-area-inset-bottom)); }
+  .scene-heading h1, .scene-heading h2 { font-size: clamp(3.15rem,min(16vw,8svh),5rem); line-height: 1; }
+  .scene-heading em { display: block; }
+  .stage { width: min(112%, 55svh, 34rem); margin: 1rem -6% 1.2rem; }
+  .scene-actions .unopened { flex-direction:column; }
+  .gifts-unlocked .gift-scene { padding-top: max(4.6rem,calc(env(safe-area-inset-top) + 3.85rem)); }
+  body.gifts-unlocked .scene-heading { margin-top: 0; }
+}
+@media (max-width:899px) and (max-height:730px) {
+  .stage { width:min(108%,50svh); margin-block:.4rem .65rem; }
+  .scene-heading h1, .scene-heading h2 { font-size:clamp(2.6rem,7.3svh,3.25rem); }
+  .scene-heading .eyebrow { font-size:.76rem; }
+  .dedication { font-size:1rem; margin-top:.4rem; }
+  .scene-heading h1, .scene-heading h2 { margin-top:.4rem; }
+  .zoom-help { margin: .45rem 0; font-size:1rem; }
+  .inspect-shell { padding: .7rem .9rem; }
+  .message { min-height: 1.4em; }
+  .card-footer { margin-top:0; }
+}
+@media (min-width:900px) {
+  .scene-heading .eyebrow, .scene-actions .unopened { justify-content: flex-start; }
+  .scene-heading .eyebrow::before { display:none; }
+  .scene-heading .eyebrow::after { width: 5rem; }
+  .scene-heading .eyebrow span:first-child { margin-left:0; }
+  .scene-heading h1, .scene-heading h2 { line-height:1.01; }
+  .stage { width:110%; margin-inline:-5%; }
+}
+@media (max-width: 360px) {
+  .scene-heading .eyebrow::before, .scene-heading .eyebrow::after { width: 1.3em; }
+}

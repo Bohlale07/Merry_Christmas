@@ -9,10 +9,10 @@ import numpy as np
 from scipy.interpolate import PchipInterpolator
 from skimage.measure import marching_cubes
 
-STEP = 2.35
-ORIGIN = np.array([105, 34, -78], dtype=np.float32)
+STEP = 1.78
+ORIGIN = np.array([105, 15, -95], dtype=np.float32)
 X, Y, Z = np.ogrid[
-    105:352:STEP, 34:408:STEP, -78:66:STEP
+    105:355:STEP, 15:408:STEP, -95:72:STEP
 ]
 X, Y, Z = (grid.astype(np.float32) for grid in (X, Y, Z))
 
@@ -31,6 +31,13 @@ def oval(center, radii, tilt=0):
 
 def finger(knots):
     """Sweep elliptical cross sections along the bone centers and round the tip."""
+    global X, Y, Z
+    # Only rasterize the volume around this digit.
+    grids = X, Y, Z
+    coords = np.asarray(knots)[:, :3]
+    spans = tuple(slice(max(0,int((a-o-34)/STEP)),int((b-o+34)/STEP))
+                  for a,b,o in zip(coords.min(0), coords.max(0), ORIGIN))
+    X, Y, Z = (g.take(range(*spans[i].indices(g.size)),axis=i) for i,g in enumerate(grids))
     samples = PchipInterpolator(np.linspace(0, 1, len(knots)), knots)(np.linspace(0, 1, 28))
     field = np.full((X.shape[0], Y.shape[1], Z.shape[2]), 500, np.float32)
     for first, last in zip(samples, samples[1:]):
@@ -51,45 +58,65 @@ def finger(knots):
         toward_tip = offset - u*length
         section = (np.sqrt((toward_tip/(r*.88))**2 + (width/r)**2 + (pad/d)**2) - 1) * np.minimum(r, d)
         field = np.minimum(field, section)
-    return field
+    X, Y, Z = grids
+    result = np.full((X.size,Y.size,Z.size),500,np.float32)
+    result[spans] = field
+    return result
 
 
 # The extended middle finger is backed by separate knuckle masses. The other
 # fingertips curl toward the palm. The thumb crosses the curled index finger.
-hand = oval((228, 273, -1), (66, 76, 31), -.11)
-hand = blend(hand, oval((230, 339, -3), (45, 65, 24), .07), 10)
-hand = blend(hand, oval((181, 270, -20), (31, 57, 24), -.41), 8)
-hand = blend(hand, oval((274, 253, -8), (37, 50, 27), .19), 6)
-hand = blend(hand, oval((230, 220, 12), (29, 33, 24), -.09), 7)
-hand = np.maximum(hand, Y - 387)
+# Taper into the wrist using sections instead of a rounded capsule.
+def section(points):
+    return PchipInterpolator(*np.array(points).T)(np.clip(Y,points[0][0],points[-1][0])).astype(np.float32)
 
+width = section([(205,45),(232,77),(260,77),(287,70),(325,55),(355,51),(390,52)])
+thickness = section([(205,18),(232,32),(272,35),(313,29),(368,25),(390,26)])
+cx = section([(205,239),(250,247),(283,253),(340,259),(390,255)])
+hand = (((np.abs((X-cx)/width)**2.6+np.abs(Z/thickness)**2.6)**(1/2.6))-1)*thickness
+hand = np.maximum(hand, np.maximum(206-Y,Y-387))
+hand = blend(hand, oval((193,263,-22),(33,59,28),.57),12)
+hand = blend(hand, oval((293,254,-11),(29,51,27),-.22),10)
 middle = finger([
-    [229, 221, 12, 19, 18], [237, 184, 14, 15, 13],
-    [243, 147, 12, 14.4, 12.1], [247, 113, 9, 12.5, 10.5],
-    [248, 83, 7, 11.6, 9.6], [247, 63, 8, 11.2, 9.4]
+    [235,232,21,23,21], [237,194,18,19.2,17.8], [241,152,15,16.6,15.2],
+    [245,122,16,17.3,16.2], [248,100,15,15.4,13.3],
+    [251,79,12,15.3,13.9], [253,57,11,14.5,12.7], [254,49,10,13,11]
 ])
-hand = blend(hand, middle, 7)
+hand = blend(hand, middle, 9)
 folded = [
-    [[190, 223, 14, 19, 17], [188, 190, 11, 17, 16], [188, 188, -12, 15, 15], [193, 219, -37, 14, 12]],
-    [[264, 224, 13, 18, 16], [271, 202, 9, 16, 15], [274, 208, -15, 14, 14], [260, 246, -40, 13, 12]],
-    [[286, 240, 4, 15, 15], [298, 223, -1, 14, 14], [299, 229, -20, 12.5, 12], [286, 263, -37, 12, 10.5]],
-    [[171, 281, -15, 23, 19], [151, 244, -23, 17, 14], [164, 218, -33, 15, 13], [194, 225, -44, 13, 10.5], [210, 235, -49, 11, 9.5]]
+    [[201,233,20,23,20],[198,202,14,20.2,18],[202,175,3,20,18],
+     [205,168,-15,17,17],[212,189,-40,16,15],[221,230,-46,14,12]],
+    [[270,236,20,21,19],[275,207,15,19,17],[278,184,2,19,16],
+     [278,183,-21,17,15],[269,219,-44,15,14],[255,245,-42,13,12]],
+    [[302,251,12,18,16],[309,222,9,16,15],[308,207,-6,16,14],
+     [309,213,-27,14,13],[292,242,-44,13,12],[278,256,-41,12,11]],
+    [[197,293,-14,26,23],[166,252,-12,22,19],[153,225,-18,20,17],
+     [163,208,-30,18,16],[183,189,-35,16,14],[199,185,-41,13,12]]
 ]
 for points in folded:
-    hand = blend(hand, finger(points), 4.8)
-hand = blend(hand, oval((190, 207, -12), (13, 14, 18), -.08), 4)
+    hand = blend(hand, finger(points), 4.3)
+# Knuckle heads blend down into tendons, with valleys between each pair.
+joints = [(199,231),(235,224),(271,232),(303,247)]
+for i,(root,(tip,at)) in enumerate(zip([224,246,267,284],joints)):
+    hand = blend(hand, oval((tip,at,27 if i<3 else 18),(16,20,12),.05),9)
+    t = np.clip((Y-at)/(344-at),0,1)
+    cross = tip + (root-tip)*t
+    length = np.exp(-((Y-at-44)/54)**2) * np.clip((Z-12)/15,0,1)
+    hand -= length * (1.55*np.exp(-((X-cross)/5)**2)+1.55*np.exp(-((X-cross)/13)**2))
 
-back = np.clip((Z - 8)/19, 0, 1)
-middle_only = np.exp(-((X - (251 - .12*(Y-64)))/17)**4) * (Y < 167)
-finger_folds = (np.exp(-((Y-144 - .10*(X-239))/2.6)**2) +
-                .8*np.exp(-((Y-107 + .07*(X-247))/2.1)**2))
-hand += middle_only * back * finger_folds * 1.2
-palm_crease = np.exp(-((Y - (247 + .004*(X-199)**2))/2.1)**2)
-hand += palm_crease * np.clip((-Z - 18)/18, 0, 1) * (Y > 233) * .9
-ridge = np.exp(-((Y-265)/56)**2) * np.clip((Z-14)/21, 0, 1)
-for root, tip in [(216,189), (231,232), (248,270), (253,291)]:
-    cross = root + (tip-root) * np.clip((321-Y)/112,0,1)
-    hand -= .93 * ridge * np.exp(-((X-cross)/3.7)**2)
+def folds(x,y):
+    lines = 0
+    for mid,slope in [(84,.13),(126,-.06)]:
+        dy = y-mid-slope*(x-248)-.009*(x-248)**2
+        for offset,scale in [(-4,.4),(0,1),(3,.53),(6,.26)]:
+            lines += scale*np.exp(-((dy-offset)/1.04)**2)
+    return lines * np.exp(-((x-248)/13)**4)
+hand += folds(X,Y) * np.clip((Z-15)/10,0,1) * .74
+# Shallow cuticle around the plate, and compression lines on the palm.
+def nail_plate(x,y):
+    return ((x-253+.085*(y-56))/10.4)**4 + ((y-55)/13.3)**4
+hand += np.exp(-((nail_plate(X,Y)-1.08)/.39)**2) * np.clip((Z-14)/6,0,1)*.96
+hand += np.exp(-((Y-331-.002*(X-255)**2)/2)**2)*np.clip((-Z-10)/12,0,1)*1.25
 
 vertices, faces, normals, _ = marching_cubes(hand, 0.0, step_size=1, allow_degenerate=False, spacing=(STEP, STEP, STEP))
 vertices += ORIGIN
@@ -105,22 +132,32 @@ normal[a < b] *= -1
 
 # Color variations describe the nails, knuckles, fine folds and pads. Rendering
 # uses these colors exclusively for text coverage.
-skin = np.tile(np.array([161, 105, 77.0]), (len(vertices), 1))
-fingers = np.clip((205-y)/170, 0, 1)
-palm_side = np.clip((-normal[:, 2]-.15)/.85, 0, 1)
-skin += (9*fingers + 13*palm_side)[:, None] * np.array([1.12, .90, .74])
-knuckles = sum(np.exp(-((x-cx)/17)**2 - ((y-cy)/14)**2)
-               for cx, cy in [(188,198), (232,218), (267,214), (294,233)])
-skin += (knuckles * np.clip(normal[:, 2], 0, 1) * 11)[:, None]
-lines = (np.exp(-((y-144-.10*(x-239))/1.85)**2) +
-         .8*np.exp(-((y-106+.07*(x-247))/1.45)**2))
-skin -= (lines * np.clip(normal[:, 2], 0, 1) * (y<164) * (x>221) * (x<265) * 18)[:, None]
-nail = ((x-247.8)/8.0)**4 + ((y-68)/14.2)**4
-nail_mix = np.clip((1.16-nail)*5, 0, 1) * np.clip((normal[:, 2]-.18)*4, 0, 1) * (z>10)
-nail_color = np.array([200, 148, 137.0]) + np.clip((66-y)/12,0,1)[:,None] * [21,18,15]
-nail_rim = np.exp(-((nail-1.04)/.17)**2) * (z>13) * np.clip(normal[:, 2],0,1)
-skin = skin * (1-nail_mix[:, None]) + nail_color * nail_mix[:, None] - nail_rim[:,None] * [21,20,18]
-skin += np.sin(x*.37+y*.19+z*.17)[:,None] * 2
+# Bake hemisphere visibility on the mesh to retain contact shadows from
+# the folded fingers at any viewing angle, without a mobile shadow map.
+occlusion = np.zeros(len(vertices))
+for gap, weight in [(3,.22),(7,.29),(15,.30),(28,.19)]:
+    free = map_coordinates(hand,(probe+normal*gap/STEP).T,order=1,mode='constant',cval=gap)
+    occlusion += weight*np.clip(1-free/gap,0,1)
+skin = np.tile(np.array([144, 83, 58.0]),(len(vertices),1))
+palm_side = np.clip((-normal[:,2]-.15)/.85,0,1)
+skin += palm_side[:,None]*[32,31,25]
+skin += np.clip((189-y)/133,0,1)[:,None]*[14,11,8]
+back = np.clip((z-11)/12,0,1)
+for i,(tx,ty) in enumerate(joints):
+    joint = np.exp(-((x-tx)/17)**2-((y-ty)/14)**2)*back
+    skin -= joint[:,None]*[16,11,9]
+    for j in range(4):
+        groove = np.exp(-((y-ty+6-3.7*j-.012*(x-tx)**2)/1.1)**2)*joint
+        skin -= groove[:,None]*[24,17,12]
+skin -= (folds(x,y)*back)[:,None]*[45,29,21]
+nail = nail_plate(x,y)
+nail_mix = np.clip((1.16-nail)*6,0,1) * np.clip((z-14)/4,0,1)
+nail_color = np.array([192,134,121.0]) + np.clip((60-y)/15,0,1)[:,None]*[25,21,22]
+nail_color += np.clip((46-y)/2,0,1)[:,None]*[21,25,19]
+rim = np.exp(-((nail-1.25)/.39)**2)*back
+skin = skin*(1-nail_mix[:,None])+nail_color*nail_mix[:,None]-rim[:,None]*[38,27,22]
+skin *= (1-.63*occlusion[:,None])
+skin += np.random.default_rng(78).normal(0,2,(len(vertices),1))
 
 assert len(vertices) < 65536
 encode = lambda a: base64.b64encode(a.tobytes()).decode("ascii")

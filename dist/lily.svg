@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 48" fill="none">
+      <path
+        d="M1 46H10C23 46 20 32 28 23"
+        stroke="#f1d293"
+        stroke-width="1.1"
+        stroke-linecap="round"
+      />
+      <path d="M22 34C16 33 16 28 16 27C21 27 25 29 22 34Z" fill="#b69a61" />
+      <path
+        d="M27 27C20 24 16 20 17 14C18 8 25 8 29 9C32 3 38 3 42 2C39 8 40 15 34 21C32 24 30 26 27 27Z"
+        fill="#e7c483"
+      />
+      <path
+        d="M27 25C23 21 21 16 23 13C26 9 30 13 31 14C35 9 38 6 42 2C38 12 39 19 30 25Z"
+        fill="#a58b55"
+      />
+      <path
+        d="M18 14C19 9 25 9 29 10C25 10 24 13 25 16C26 19 28 21 31 22C26 23 20 19 18 14Z"
+        fill="#eee0b7"
+      />
+      <path d="M27 23C29 19 32 15 35 10" stroke="#f4e7bf" stroke-width="2" stroke-linecap="round" />
+      <path d="M29 9C33 5 38 3 42 2" stroke="#fff1cf" stroke-width=".8" stroke-linecap="round" />
+      <g fill="#89713f" opacity=".8">
+        <circle cx="22" cy="12" r=".65" />
+        <circle cx="20" cy="15" r=".55" />
+        <circle cx="25" cy="11" r=".5" />
+        <circle cx="23" cy="17" r=".55" />
+        <circle cx="33" cy="8" r=".55" />
+        <circle cx="36" cy="7" r=".55" />
+        <circle cx="35" cy="12" r=".5" />
+      </g>
+</svg>
